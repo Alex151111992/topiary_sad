@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+  <title>Сад топиариев — расчёт и заявка</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+      color: #172b22;
+      background: #f1f5ee;
+      --paper: #fff;
+      --leaf: #22553a;
+      --quiet: #486154;
+      --border: #cfdcd2;
+      --wash: #edf4ec;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    a { color: inherit; }
+    :focus-visible { outline: 3px solid #3476a0; outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .wrap { width: min(100% - 2rem, 70rem); margin: 0 auto; }
+    header { background: var(--paper); border-bottom: 1px solid var(--border); }
+    header .wrap { min-height: 4.5rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem 2rem; flex-wrap: wrap; padding: .8rem 0; }
+    .brand { color: var(--leaf); font: 700 1.5rem/1.2 Georgia, serif; text-decoration: none; }
+    nav { display: flex; flex-wrap: wrap; gap: .45rem 1.25rem; font-size: .94rem; }
+    nav a { text-decoration-color: #70877a; text-underline-offset: .22em; }
+    main { padding: clamp(2rem, 6vw, 4.25rem) 0 3rem; }
+    section { scroll-margin-block: 1rem; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font: 700 clamp(2.4rem, 6vw, 4.3rem)/1.04 Georgia, serif; letter-spacing: -.035em; max-width: 20ch; }
+    h2 { font: 700 1.65rem/1.2 Georgia, serif; }
+    h3 { font-size: 1.05rem; }
+    .intro, .help { color: var(--quiet); }
+    .intro { max-width: 58ch; margin: .9rem 0 1.75rem; }
+    .panel { background: var(--paper); border: 1px solid var(--border); border-radius: 1.15rem; padding: clamp(1.15rem, 3vw, 2rem); }
+    .calculator, .order-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1rem; }
+    .section-gap { margin-top: 1.25rem; }
+    .inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .7rem; margin-top: 1rem; }
+    label { display: block; font-size: .94rem; font-weight: 600; }
+    input, textarea, select, button { font: inherit; }
+    input:not([type="radio"]), select, textarea {
+      display: block;
+      width: 100%;
+      margin-top: .3rem;
+      padding: .55rem .65rem;
+      min-height: 2.75rem;
+      color: inherit;
+      border: 1px solid #9db1a3;
+      border-radius: .45rem;
+      background: var(--paper);
+    }
+    textarea { resize: vertical; }
+    button {
+      min-height: 2.75rem;
+      padding: .55rem .85rem;
+      border: 1px solid var(--leaf);
+      border-radius: .45rem;
+      background: var(--leaf);
+      color: #fff;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:not(:disabled):hover { filter: brightness(1.12); }
+    button:disabled { opacity: .48; cursor: default; }
+    button.secondary { background: var(--paper); color: var(--leaf); }
+    .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+    .estimate { background: #214732; color: #fff; padding: clamp(1.2rem, 3vw, 2rem); border-radius: .85rem; }
+    .estimate .label { color: #e0eddf; font-size: .94rem; }
+    .estimate output { display: block; font: 700 clamp(2.2rem, 5vw, 3.45rem)/1.12 Georgia, serif; margin: .25rem 0 .45rem; overflow-wrap: anywhere; }
+    .estimate .detail { color: #e0eddf; min-height: 1.5em; font-size: .94rem; }
+    .estimate button { background: #e6eedf; color: #193627; border-color: #e6eedf; }
+    .help, .terms { font-size: .92rem; margin-top: .65rem; }
+    .terms { background: var(--wash); padding: .75rem .85rem; border-radius: .5rem; }
+    .products { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
+    .product { background: var(--wash); border: 1px solid var(--border); border-radius: .7rem; padding: .85rem; }
+    .product p { margin: .3rem 0 .65rem; color: var(--quiet); }
+    .cart { list-style: none; padding: 0; margin: .5rem 0 0; }
+    .cart li { border-bottom: 1px solid var(--border); padding: .7rem 0; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .45rem; }
+    .quantity { display: flex; align-items: center; gap: .55rem; }
+    .quantity button { min-width: 2.75rem; }
+    .cart-summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-top: .85rem; }
+    .contact-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }
+    .contact-fields > .wide { grid-column: 1 / -1; }
+    #callback-form { margin-top: .9rem; }
+    .form-status { color: #922f26; font-weight: 650; margin-top: .65rem; }
+    .form-status:empty { display: none; }
+    #request-preview { margin-top: 1rem; }
+    #request-body { margin: .65rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+    @media (max-width: 750px) {
+      .calculator, .order-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 460px) {
+      .products, .contact-fields { grid-template-columns: 1fr; }
+      .inputs { gap: .45rem; }
+      .inputs label { font-size: .86rem; }
+      nav { gap: .35rem .8rem; }
+    }
+  </style>
+</head>
+<body>
+  <header id="top">
+    <div class="wrap">
+      <a class="brand" href="#top">Сад топиариев</a>
+      <nav aria-label="Разделы демо">
+        <a href="#calculator">Калькулятор</a>
+        <a href="#catalog">Каталог</a>
+        <a href="#cart">Корзина <span id="cart-count">(0)</span></a>
+        <a href="#callback">Обратный звонок</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>Рассчитайте стоимость топиария</h1>
+    <p class="intro">В демо можно проверить расчёт по размерам, добавить изделия в корзину и посмотреть, что будет в заявке на звонок.</p>
+
+    <section class="panel calculator" id="calculator" aria-labelledby="calc-title">
+      <div>
+        <h2 id="calc-title">Размеры изделия</h2>
+        <p class="help" id="dimensions-help">Укажите полные габариты в сантиметрах. Цена за кубометр — 80 000 ₽, минимум — 1 000 ₽.</p>
+        <form id="estimate-form" aria-describedby="dimensions-help">
+          <div class="inputs">
+            <label>Высота <input name="height" inputmode="decimal" maxlength="24" placeholder="100" required></label>
+            <label>Ширина <input name="width" inputmode="decimal" maxlength="24" placeholder="80" required></label>
+            <label>Глубина <input name="depth" inputmode="decimal" maxlength="24" placeholder="60" required></label>
+          </div>
+          <div class="actions">
+            <button type="submit">Рассчитать</button>
+            <button class="secondary" id="sample" type="button">Подставить пример</button>
+          </div>
+        </form>
+        <p class="form-status" id="estimate-error" role="status"></p>
+      </div>
+      <div class="estimate">
+        <p class="label" id="estimate-label">Ориентировочная цена</p>
+        <output id="estimate-price" aria-labelledby="estimate-label" aria-live="polite">—</output>
+        <p id="estimate-detail" class="detail">Введите размеры для расчёта.</p>
+        <div class="actions">
+          <button type="button" id="use-estimate" disabled>Заявка с расчётом</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel section-gap" id="catalog" aria-labelledby="catalog-title">
+      <h2 id="catalog-title">Примеры изделий</h2>
+      <div class="products" id="products"></div>
+    </section>
+
+    <div class="order-grid section-gap">
+      <section class="panel" id="cart" aria-labelledby="cart-title">
+        <h2 id="cart-title">Корзина</h2>
+        <p class="help" id="empty-cart">Добавьте изделие из каталога.</p>
+        <ul class="cart" id="cart-items"></ul>
+        <div class="cart-summary" aria-live="polite">
+          <span>Стоимость изделий</span><strong id="cart-total">0 ₽</strong>
+        </div>
+        <div class="actions"><button type="button" id="use-cart" disabled>Заявка из корзины</button></div>
+      </section>
+
+      <section class="panel" id="callback" aria-labelledby="callback-title">
+        <h2 id="callback-title">Заявка на обратный звонок</h2>
+        <p class="help">Для пробы используйте вымышленные контакты. Демо покажет заявку на экране.</p>
+        <form id="callback-form">
+          <div class="contact-fields">
+            <label class="wide">Что приложить
+              <select id="request-source" name="source">
+                <option value="plain">Без расчёта и корзины</option>
+                <option value="estimate" disabled>Расчёт по размерам</option>
+                <option value="cart" disabled>Изделия из корзины</option>
+              </select>
+            </label>
+            <label>Имя <input name="customer" maxlength="80" autocomplete="off" placeholder="Иван" required></label>
+            <label>Телефон <input type="tel" name="phone" maxlength="30" autocomplete="off" placeholder="+7 000 000-00-00" required></label>
+            <label class="wide">Комментарий <textarea name="note" rows="2" maxlength="500" placeholder="Например, когда удобно позвонить"></textarea></label>
+            <label class="wide"><span id="challenge-label">Демонстрационная проверка</span>
+              <input name="answer" inputmode="numeric" maxlength="3" autocomplete="off" required>
+            </label>
+          </div>
+          <p class="terms" id="request-terms">Цена на сайте ориентировочная. Мастер отдельно рассчитает сложность работы и доставку. Доставку может выполнить транспортная компания. Состав заказа и срок доставки согласуем по телефону.</p>
+          <div class="actions"><button type="submit">Показать тестовую заявку</button></div>
+          <p class="form-status" id="request-error" role="status"></p>
+        </form>
+        <div class="terms" id="request-preview" tabindex="-1" hidden>
+          <h3>Тестовая заявка готова</h3>
+          <p>Письмо не отправлено.</p>
+          <pre id="request-body"></pre>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>
+    'use strict';
+
+    const RATE = 80000;
+    const MINIMUM = 1000;
+    const dimensions = ['height', 'width', 'depth'];
+    const products = [
+      { id: 'ball', name: 'Топиар «Шар»', price: 4500 },
+      { id: 'spiral', name: 'Топиар «Спираль»', price: 7200 },
+      { id: 'bear', name: 'Топиар «Медведь»', price: 18000 },
+    ];
+    const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 });
+    const decimal = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 8 });
+    const byId = id => document.getElementById(id);
+    const estimateForm = byId('estimate-form');
+    const callbackForm = byId('callback-form');
+    const source = byId('request-source');
+    const cart = new Map();
+    let activeEstimate = null;
+    let expectedAnswer;
+
+    function calculate(values) {
+      const centimeters = values.map(value => {
+        const cleaned = value.trim().replace(',', '.');
+        return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(cleaned) ? Number(cleaned) : NaN;
+      });
+      if (centimeters.some(value => !Number.isFinite(value) || value <= 0)) return null;
+      const cubicMeters = centimeters.reduce((volume, value) => volume * (value / 100), 1);
+      const base = cubicMeters * RATE;
+      if (cubicMeters === 0 || !Number.isSafeInteger(Math.round(base))) return null;
+      return { centimeters, cubicMeters, price: Math.max(MINIMUM, Math.round(base)), minimum: base < MINIMUM };
+    }
+
+    function hidePreview() {
+      byId('request-preview').hidden = true;
+      byId('request-body').textContent = '';
+    }
+
+    function updateSourceOptions() {
+      source.querySelector('[value="estimate"]').disabled = !activeEstimate;
+      source.querySelector('[value="cart"]').disabled = cart.size === 0;
+      if (!source.value || source.selectedOptions[0]?.disabled) source.value = 'plain';
+      byId('use-estimate').disabled = !activeEstimate;
+      byId('use-cart').disabled = cart.size === 0;
+    }
+
+    function showEstimate(estimate) {
+      activeEstimate = estimate;
+      byId('estimate-price').textContent = estimate ? rubles.format(estimate.price) : '—';
+      byId('estimate-detail').textContent = estimate
+        ? decimal.format(estimate.cubicMeters) + ' м³' + (estimate.minimum ? ' · применена минимальная цена' : '')
+        : 'Введите размеры для расчёта.';
+      updateSourceOptions();
+      hidePreview();
+    }
+
+    function readEstimate() {
+      const result = calculate(dimensions.map(name => estimateForm.elements[name].value));
+      showEstimate(result);
+      byId('estimate-error').textContent = result ? '' : 'Введите три положительных числа. Можно использовать запятую для дробной части.';
+    }
+
+    function openCallback(kind) {
+      source.value = kind;
+      hidePreview();
+      byId('callback').scrollIntoView();
+      callbackForm.elements.customer.focus({ preventScroll: true });
+    }
+
+    function cartLines() {
+      return products.filter(product => cart.has(product.id)).map(product => ({ ...product, count: cart.get(product.id) }));
+    }
+
+    function cartTotal(lines) {
+      return lines.reduce((amount, item) => amount + item.price * item.count, 0);
+    }
+
+    function changeQuantity(product, delta) {
+      const count = (cart.get(product.id) || 0) + delta;
+      if (count < 1) cart.delete(product.id);
+      else if (count <= 99) cart.set(product.id, count);
+      renderCart();
+      hidePreview();
+    }
+
+    function element(tag, value) {
+      const node = document.createElement(tag);
+      if (value !== undefined) node.textContent = value;
+      return node;
+    }
+
+    function quantityButton(item, delta, label) {
+      const button = element('button', label);
+      button.type = 'button';
+      button.className = 'secondary';
+      button.setAttribute('aria-label', (delta > 0 ? 'Добавить ещё: ' : 'Уменьшить количество: ') + item.name);
+      button.dataset.item = item.id;
+      button.dataset.delta = String(delta);
+      button.disabled = delta > 0 && item.count >= 99;
+      button.addEventListener('click', () => changeQuantity(item, delta));
+      return button;
+    }
+
+    function renderCart() {
+      const lines = cartLines();
+      const list = byId('cart-items');
+      const focused = list.contains(document.activeElement) ? document.activeElement.dataset : null;
+      list.replaceChildren(...lines.map(item => {
+        const row = element('li');
+        const quantity = element('div');
+        quantity.className = 'quantity';
+        quantity.append(quantityButton(item, -1, '−'), element('span', item.count), quantityButton(item, 1, '+'));
+        row.append(element('strong', item.name), quantity);
+        return row;
+      }));
+      byId('empty-cart').hidden = lines.length > 0;
+      byId('cart-count').textContent = '(' + lines.reduce((total, item) => total + item.count, 0) + ')';
+      byId('cart-total').textContent = rubles.format(cartTotal(lines));
+      updateSourceOptions();
+      if (focused) {
+        const replacement = list.querySelector('[data-item="' + focused.item + '"][data-delta="' + focused.delta + '"]:not(:disabled)');
+        const neighbor = list.querySelector('button:not(:disabled)') || byId('products').querySelector('button');
+        (replacement || neighbor)?.focus({ preventScroll: true });
+      }
+    }
+
+    function nextChallenge() {
+      const first = 2 + Math.floor(Math.random() * 8);
+      const second = 1 + Math.floor(Math.random() * 8);
+      expectedAnswer = first + second;
+      byId('challenge-label').textContent = 'Демонстрационная проверка: ' + first + ' + ' + second + ' = ?';
+      callbackForm.elements.answer.value = '';
+    }
+
+    function previewRequest(event) {
+      event.preventDefault();
+      const values = new FormData(callbackForm);
+      const name = values.get('customer').trim();
+      const phone = values.get('phone').trim();
+      const note = values.get('note').trim();
+      const answer = values.get('answer').trim();
+      const digits = phone.replace(/\D/g, '');
+      const error = byId('request-error');
+      hidePreview();
+      error.textContent = '';
+
+      if (!name || !/^\+?[0-9() .-]+$/.test(phone) || digits.length < 10 || digits.length > 15) {
+        error.textContent = 'Укажите имя и телефон. Для пробы подойдёт +7 000 000-00-00.';
+        callbackForm.elements[name ? 'phone' : 'customer'].focus();
+        return;
+      }
+      if (!/^\d+$/.test(answer) || Number(answer) !== expectedAnswer) {
+        error.textContent = 'Ответ неверный. Решите новый пример.';
+        nextChallenge();
+        callbackForm.elements.answer.focus();
+        return;
+      }
+
+      const lines = ['Имя: ' + name, 'Телефон: ' + phone];
+      if (note) lines.push('Комментарий: ' + note);
+      if (source.value === 'estimate' && activeEstimate) {
+        lines.push('', 'Размеры (В × Ш × Г): ' + activeEstimate.centimeters.map(value => decimal.format(value)).join(' × ') + ' см');
+        lines.push('Ориентировочная цена: ' + rubles.format(activeEstimate.price));
+      }
+      if (source.value === 'cart' && cart.size) {
+        const selected = cartLines();
+        lines.push('', 'Изделия из корзины:');
+        selected.forEach(item => lines.push('• ' + item.name + ' × ' + item.count + ' — ' + rubles.format(item.price * item.count)));
+        lines.push('Стоимость изделий: ' + rubles.format(cartTotal(selected)));
+      }
+      lines.push('', byId('request-terms').textContent);
+      byId('request-body').textContent = lines.join('\n');
+      byId('request-preview').hidden = false;
+      byId('request-preview').focus();
+      nextChallenge();
+    }
+
+    estimateForm.addEventListener('submit', event => { event.preventDefault(); readEstimate(); });
+    estimateForm.addEventListener('input', () => { byId('estimate-error').textContent = ''; showEstimate(null); });
+    byId('sample').addEventListener('click', () => {
+      [100, 80, 60].forEach((value, index) => { estimateForm.elements[dimensions[index]].value = value; });
+      readEstimate();
+    });
+    byId('use-estimate').addEventListener('click', () => openCallback('estimate'));
+    byId('use-cart').addEventListener('click', () => openCallback('cart'));
+    callbackForm.addEventListener('submit', previewRequest);
+    callbackForm.addEventListener('input', () => { byId('request-error').textContent = ''; hidePreview(); });
+    byId('products').replaceChildren(...products.map(product => {
+      const card = element('article');
+      card.className = 'product';
+      const button = element('button', 'В корзину');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'В корзину: ' + product.name);
+      button.addEventListener('click', () => changeQuantity(product, 1));
+      card.append(element('h3', product.name), element('p', rubles.format(product.price)), button);
+      return card;
+    }));
+    nextChallenge();
+  </script>
+</body>
+</html>
