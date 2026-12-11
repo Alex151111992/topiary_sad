@@ -39,7 +39,6 @@ document.addEventListener('DOMContentLoaded', () => {
   function addToCart(productCard) {
     const title = productCard.querySelector('h3').textContent;
     const priceText = productCard.querySelector('.price').textContent;
-    // очищаем цену от пробелов и ₽, чтобы получить число
     const price = parseFloat(priceText.replace(/[^0-9.]/g, ''));
 
     const existing = cart.find(item => item.title === title);
@@ -52,7 +51,6 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.setItem('topiaryCart', JSON.stringify(cart));
     updateCartUI();
 
-    // визуальная обратная связь
     const btn = productCard.querySelector('button');
     const originalText = btn.textContent;
     btn.textContent = 'Добавлено!';
@@ -70,7 +68,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  updateCartUI(); // инициализация при загрузке
+  updateCartUI();
 
   // --- 4. Форма заявки (имитация отправки) ---
   const form = document.querySelector('form');
@@ -87,7 +85,6 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // здесь можно добавить отправку на сервер
       alert(`Спасибо, ${name}! Ваша заявка принята. Мы перезвоним на ${phone}.\nКомментарий: ${message || 'без комментария'}`);
       form.reset();
     });
@@ -108,7 +105,51 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }, observerOptions);
 
-  document.querySelectorAll('.hero, .features, .products, form').forEach(el => {
+  // Исправлено: реальные классы секций текущей вёрстки
+  document.querySelectorAll('.hero, .why-choose-us, .topiary-gallery, #catalog, #contacts form').forEach(el => {
     observer.observe(el);
   });
+
+  // ============================================================
+  // --- 6. МОДАЛЬНОЕ ОКНО ГАЛЕРЕИ (ОТКРЫТИЕ ПО КЛИКУ) ---
+  // ============================================================
+  const modal = document.getElementById('imageModal');
+  const modalImg = document.getElementById('modalImage');
+  const galleryItems = document.querySelectorAll('.gallery-item');
+
+  if (modal && modalImg && galleryItems.length) {
+    
+    // 1. Открываем по КЛИКУ на карточку
+    galleryItems.forEach(item => {
+      item.addEventListener('click', () => {
+        const img = item.querySelector('img');
+        if (img) {
+          modalImg.src = img.src; // Копируем картинку
+          modal.classList.add('active'); // Показываем окно
+          document.body.style.overflow = 'hidden'; // Блокируем прокрутку фона
+        }
+      });
+    });
+
+    // 2. Закрываем по клику на затемнение (фон)
+    modal.addEventListener('click', (e) => {
+      // Закрываем только если кликнули именно по фону (target === modal), 
+      // а не по самой картинке внутри
+      if (e.target === modal) {
+        modal.classList.remove('active');
+        document.body.style.overflow = '';
+      }
+    });
+
+    // 3. Закрываем по клавише ESC
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal.classList.contains('active')) {
+        modal.classList.remove('active');
+        document.body.style.overflow = '';
+      }
+    });
+  }
+  // ================= КОНЕЦ БЛОКА 6 =================
+
+
 });
