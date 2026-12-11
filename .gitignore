@@ -7,3 +7,8 @@ image/*.jpg
 image/*.png
 *.backup
 *.bak
+
+image/
+.vscode/sftp.json
+.env
+__pycache__/
