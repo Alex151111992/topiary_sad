@@ -1,0 +1,316 @@
+name: CI/CD
+
+# На каждый пуш в любую ветку и на каждый PR: линтинг, тесты, проверка уязвимостей (SCA),
+# сборка образов. Публикация образов и деплой — только из main.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  NODE_VERSION: "22"
+  TRIVY_IMAGE: aquasec/trivy:0.65.0
+  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12
+  HADOLINT_IMAGE: hadolint/hadolint:v2.12.0
+  POSTGRES_IMAGE: postgres:16-alpine
+  REDIS_IMAGE: redis:7.4-alpine
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: ESLint (app)
+        working-directory: app
+        run: npm run lint
+
+      - name: Syntax check (frontend)
+        run: node --check lead-form.js
+
+      - name: Hadolint (Dockerfiles)
+        run: |
+          for file in docker/*.Dockerfile; do
+            echo "::group::$file"
+            docker run --rm -i "$HADOLINT_IMAGE" hadolint - < "$file"
+            echo "::endgroup::"
+          done
+
+      - name: ShellCheck (deploy scripts)
+        run: shellcheck -x deploy/scripts/*.sh
+
+      - name: actionlint (workflows)
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo "$ACTIONLINT_IMAGE" -color .github/workflows/ci-cd.yml
+
+      - name: Validate docker compose
+        working-directory: deploy
+        run: docker compose --env-file .env.example config --quiet
+
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Unit tests
+        working-directory: app
+        run: npm test
+
+      # Postgres и Redis поднимаются как в проде: Redis — с тем же ACL (default off,
+      # пароль только в виде SHA-256). Пароли генерируются на каждый прогон.
+      - name: Start Postgres and Redis
+        run: |
+          set -euo pipefail
+          pg_admin="$(openssl rand -hex 24)"; pg_app="$(openssl rand -hex 24)"; redis_pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pg_admin"; echo "::add-mask::$pg_app"; echo "::add-mask::$redis_pw"
+          {
+            echo "PGADMIN_PASSWORD=$pg_admin"
+            echo "PGPASSWORD=$pg_app"
+            echo "REDIS_PASSWORD=$redis_pw"
+          } >> "$GITHUB_ENV"
+
+          mkdir -p "$RUNNER_TEMP/redis"
+          # Тот же шаблон, что рендерит Vault Agent, с подстановкой хеша CI-пароля.
+          sed -e '/^{{/d' -e "s/#{{ .Data.data.password | sha256Hex }}/#$(printf '%s' "$redis_pw" | sha256sum | cut -d' ' -f1)/" \
+            deploy/vault/agent/templates/users.acl.ctmpl | grep -v '{{' > "$RUNNER_TEMP/redis/users.acl"
+          chmod 0644 "$RUNNER_TEMP/redis/users.acl"
+
+          docker run -d --name pg -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_DB=topiary -e POSTGRES_PASSWORD="$pg_admin" "$POSTGRES_IMAGE"
+          docker run -d --name redis -p 127.0.0.1:6379:6379 \
+            -v "$PWD/deploy/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro" \
+            -v "$RUNNER_TEMP/redis/users.acl:/run/secrets/topiary/users.acl:ro" \
+            "$REDIS_IMAGE" redis-server /usr/local/etc/redis/redis.conf
+
+          for _ in $(seq 1 30); do
+            if docker exec pg pg_isready -U postgres -d topiary -h 127.0.0.1 >/dev/null 2>&1 \
+              && grep -q PONG <<<"$(docker exec redis redis-cli --no-auth-warning --user healthcheck --pass x ping 2>/dev/null)"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs pg; docker logs redis
+          exit 1
+
+      - name: Integration tests (Postgres + Redis + BullMQ)
+        working-directory: app
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: "6379"
+        run: npm run test:integration
+
+      - name: Service logs on failure
+        if: failure()
+        run: docker logs pg || true; docker logs redis || true
+
+  security:
+    name: SCA & secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: npm audit (runtime dependencies)
+        working-directory: app
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Cache Trivy DB
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: trivy-db-${{ runner.os }}-
+
+      # Уязвимости зависимостей (package-lock.json), утёкшие секреты и ошибки
+      # конфигурации Dockerfile. Падает на HIGH/CRITICAL, для которых есть исправление.
+      - name: Trivy filesystem scan
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
+            fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress /src
+
+  build:
+    name: Build image (${{ matrix.image }})
+    needs: [lint, test, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        image: [app, web]
+    env:
+      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Image name
+        id: name
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY,,}/topiary-${{ matrix.image }}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          load: true
+          push: false
+          tags: ${{ steps.name.outputs.ref }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Cache Trivy DB
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: trivy-db-${{ runner.os }}-
+
+      - name: Trivy image scan
+        env:
+          IMAGE: ${{ steps.name.outputs.ref }}
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+            -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
+            image --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress "$IMAGE"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock:ro \
+            -v "$HOME/.cache/trivy:/root/.cache/trivy" -v "$RUNNER_TEMP:/out" "$TRIVY_IMAGE" \
+            image --format cyclonedx --output /out/sbom-${{ matrix.image }}.cdx.json --no-progress "$IMAGE"
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.image }}
+          path: ${{ runner.temp }}/sbom-${{ matrix.image }}.cdx.json
+          retention-days: 30
+
+      - name: Log in to GHCR
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        if: env.PUSH == 'true'
+        env:
+          IMAGE: ${{ steps.name.outputs.ref }}
+        run: docker push "$IMAGE"
+
+  deploy:
+    name: Deploy to production
+    needs: [build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # В настройках репозитория: Environments -> production (можно включить ручное подтверждение).
+    environment:
+      name: production
+      url: https://${{ vars.SITE_DOMAIN }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$SSH_KEY" && test -n "$KNOWN_HOSTS" || { echo "::error::Не заданы DEPLOY_SSH_KEY / DEPLOY_SSH_KNOWN_HOSTS"; exit 1; }
+          install -d -m 0700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 0600 ~/.ssh/deploy_key ~/.ssh/known_hosts
+
+      # Ключ CI на сервере ограничен принудительной командой (deploy/scripts/ci-entry.sh):
+      # он может только передать конфигурацию стека и запустить deploy.sh для этого SHA.
+      - name: Deploy
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            printf '%s %s\n' "$GITHUB_ACTOR" "$GHCR_TOKEN"
+            tar -czf - -C deploy compose.yaml caddy redis vault scripts
+          } | ssh -i ~/.ssh/deploy_key -p "$DEPLOY_PORT" \
+                -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+                -o ServerAliveInterval=15 \
+                "$DEPLOY_USER@$DEPLOY_HOST" "deploy $GITHUB_SHA"
+
+      - name: Smoke test
+        env:
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 5 --retry-all-errors -o /dev/null "https://$SITE_DOMAIN/"
+          session="$(curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "https://$SITE_DOMAIN/api/auth/session")"
+          grep -q '"authenticated"' <<<"$session"
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key

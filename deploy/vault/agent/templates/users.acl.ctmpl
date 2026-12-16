@@ -1,0 +1,5 @@
+user default off
+user healthcheck on nopass -@all +ping
+{{ with secret "topiary/data/redis" -}}
+user topiary on #{{ .Data.data.password | sha256Hex }} ~topiary:* ~bull:* &* +@all -@dangerous +info
+{{- end }}

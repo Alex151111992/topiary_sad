@@ -1,0 +1,315 @@
+# Топиарий Сад — продовый стек на одном VPS.
+#
+#   Интернет ──443/80──> web (Caddy) ──> app (Node API) ──> postgres, redis
+#                                              │ BullMQ
+#                                        worker (Node) ──> Telegram API
+#   vault (секреты) ──> vault-agent ──> файлы секретов на tmpfs для каждого сервиса
+#
+# Секреты не лежат ни в репозитории, ни в .env: их рендерит Vault Agent.
+# Запуск и обновление — только через scripts/deploy.sh (см. docs/DEPLOY.md).
+
+name: topiary
+
+x-defaults: &defaults
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+x-app-env: &app-env
+  PGHOST: postgres
+  PGDATABASE: topiary
+  PGUSER: topiary_app
+  PGPASSWORD_FILE: /run/secrets/topiary/pg_app_password
+  REDIS_HOST: redis
+  REDIS_USERNAME: topiary
+  REDIS_PASSWORD_FILE: /run/secrets/topiary/redis_password
+
+services:
+  # ───────────────────────── Граница ─────────────────────────
+  web:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:?}/topiary-web:${IMAGE_TAG:-not-deployed}
+    read_only: true
+    # Непривилегированный процесс слушает 80/443 без capabilities.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?}
+      ACME_EMAIL: ${ACME_EMAIL:?}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs:
+      - /tmp:size=16m
+    networks: [edge]
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 200
+
+  # ───────────────────────── Приложение ─────────────────────────
+  app:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:?}/topiary-app:${IMAGE_TAG:-not-deployed}
+    command: ["node", "src/main.mjs"]
+    read_only: true
+    environment:
+      <<: *app-env
+      SERVICE_NAME: topiary-app
+      PORT: "3000"
+      PUBLIC_ORIGIN: https://${SITE_DOMAIN:?}
+      TRUST_PROXY: "true"
+      VK_CLIENT_ID_FILE: /run/secrets/topiary/vk_client_id
+      VK_REDIRECT_URI_FILE: /run/secrets/topiary/vk_redirect_uri
+    volumes:
+      - secrets_app:/run/secrets/topiary:ro
+    tmpfs:
+      - /tmp:size=16m
+    # edge — приём запросов от Caddy и выход к id.vk.ru; backend — БД и Redis.
+    networks: [edge, backend]
+    depends_on:
+      vault-agent:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/readyz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 25s
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 200
+
+  worker:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:?}/topiary-app:${IMAGE_TAG:-not-deployed}
+    command: ["node", "src/worker.mjs"]
+    read_only: true
+    environment:
+      <<: *app-env
+      SERVICE_NAME: topiary-worker
+      TELEGRAM_BOT_TOKEN_FILE: /run/secrets/topiary/telegram_bot_token
+      TELEGRAM_CHAT_ID_FILE: /run/secrets/topiary/telegram_chat_id
+      WORKER_HEARTBEAT_FILE: /tmp/worker-heartbeat
+    volumes:
+      - secrets_worker:/run/secrets/topiary:ro
+    tmpfs:
+      - /tmp:size=16m
+    # egress — только исходящие запросы к api.telegram.org.
+    networks: [egress, backend]
+    depends_on:
+      vault-agent:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # Воркер обновляет heartbeat-файл каждые 15 с, пока подключён к Redis.
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/worker-heartbeat -mmin -1 2>/dev/null)\""]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 25s
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 200
+
+  # Одноразовый запуск миграций. Не стартует через `up`: его вызывает deploy.sh
+  # (`docker compose run --rm migrate`) перед обновлением app/worker.
+  migrate:
+    <<: *defaults
+    image: ${IMAGE_REGISTRY:?}/topiary-app:${IMAGE_TAG:-not-deployed}
+    command: ["node", "src/migrate.mjs"]
+    profiles: [tools]
+    restart: "no"
+    read_only: true
+    environment:
+      <<: *app-env
+      SERVICE_NAME: topiary-migrate
+      PGADMIN_USER: postgres
+      PGADMIN_PASSWORD_FILE: /run/secrets/topiary/pg_admin_password
+    volumes:
+      - secrets_migrate:/run/secrets/topiary:ro
+    networks: [backend]
+    depends_on:
+      vault-agent:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # ───────────────────────── Данные ─────────────────────────
+  postgres:
+    <<: *defaults
+    image: postgres:16-alpine
+    # Запуск сразу от пользователя postgres (uid 70) с группой секретов 1000.
+    user: "70:70"
+    group_add: ["1000"]
+    environment:
+      POSTGRES_DB: topiary
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/topiary/pg_admin_password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --data-checksums"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - secrets_postgres:/run/secrets/topiary:ro
+    shm_size: 128m
+    networks: [backend]
+    depends_on:
+      vault-agent:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "topiary", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    stop_grace_period: 60s
+    mem_limit: 512m
+    cpus: 1.0
+
+  redis:
+    <<: *defaults
+    image: redis:7.4-alpine
+    user: "999:1000"
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    read_only: true
+    volumes:
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis_data:/data
+      - secrets_redis:/run/secrets/topiary:ro
+    networks: [backend]
+    depends_on:
+      vault-agent:
+        condition: service_healthy
+    healthcheck:
+      # Отдельный ACL-пользователь healthcheck умеет только PING и не требует секрета.
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning --user healthcheck --pass x ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 384m
+    cpus: 0.5
+
+  # ───────────────────────── Секреты ─────────────────────────
+  vault:
+    <<: *defaults
+    image: hashicorp/vault:1.20
+    user: "100:1000"
+    command: ["server"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    environment:
+      SKIP_SETCAP: "true"
+      SKIP_CHOWN: "true"
+      VAULT_ADDR: http://127.0.0.1:8200
+    volumes:
+      - ./vault/config:/vault/config:ro
+      - ./vault/policies:/vault/policies:ro
+      - vault_data:/vault/file
+    # Порт наружу не публикуется. Администрирование: docker compose exec vault vault ...
+    networks: [backend]
+    healthcheck:
+      # Здоров только инициализированный и распечатанный (unsealed) Vault.
+      test: ["CMD", "vault", "status"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    mem_limit: 256m
+    cpus: 0.5
+
+  vault-agent:
+    <<: *defaults
+    image: hashicorp/vault:1.20
+    user: "100:1000"
+    command: ["agent", "-config=/vault/agent/agent.hcl"]
+    read_only: true
+    environment:
+      SKIP_SETCAP: "true"
+      SKIP_CHOWN: "true"
+    volumes:
+      - ./vault/agent:/vault/agent:ro
+      # role_id и secret_id AppRole — вне репозитория и вне каталога деплоя.
+      - ${VAULT_AGENT_CREDENTIALS_DIR:?}:/vault/approle:ro
+      - secrets_app:/render/app
+      - secrets_worker:/render/worker
+      - secrets_migrate:/render/migrate
+      - secrets_postgres:/render/postgres
+      - secrets_redis:/render/redis
+    tmpfs:
+      - /tmp:size=8m
+    networks: [backend]
+    depends_on:
+      vault:
+        condition: service_healthy
+    healthcheck:
+      # Готов, когда отрендерены все файлы секретов.
+      test:
+        - CMD-SHELL
+        - >-
+          test -s /render/app/vk_client_id && test -s /render/app/pg_app_password &&
+          test -s /render/worker/telegram_bot_token && test -s /render/migrate/pg_admin_password &&
+          test -s /render/postgres/pg_admin_password && test -s /render/redis/users.acl
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 128m
+    cpus: 0.25
+
+networks:
+  edge: {}
+  egress: {}
+  backend:
+    # Без выхода в интернет. Фиксированная подсеть нужна для привязки AppRole (secret_id_bound_cidrs).
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+
+# Секреты лежат только в памяти (tmpfs), по отдельному тому на потребителя:
+# каждый сервис видит только свои файлы. После перезагрузки сервера их заново
+# рендерит Vault Agent (после unseal Vault).
+x-secrets-volume: &secrets-volume
+  driver: local
+  driver_opts:
+    type: tmpfs
+    device: tmpfs
+    o: "size=1m,uid=100,gid=1000,mode=0750"
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}
+  postgres_data: {}
+  redis_data: {}
+  vault_data: {}
+  secrets_app: *secrets-volume
+  secrets_worker: *secrets-volume
+  secrets_migrate: *secrets-volume
+  secrets_postgres: *secrets-volume
+  secrets_redis: *secrets-volume

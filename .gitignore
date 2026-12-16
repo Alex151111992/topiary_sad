@@ -12,3 +12,8 @@ image/
 .vscode/sftp.json
 .env
 __pycache__/
+# Инфраструктура
+node_modules/
+deploy/.env
+release.env
+.deploy.lock

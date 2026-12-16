@@ -1,0 +1,1 @@
+{{- with secret "topiary/data/telegram" -}}{{ .Data.data.chat_id }}{{- end -}}
