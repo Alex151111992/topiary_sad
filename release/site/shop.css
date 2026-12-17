@@ -1,0 +1,35 @@
+[hidden]{display:none!important}
+.cart-widget{cursor:pointer}
+dialog{margin:auto;border:0;border-radius:16px;background:var(--bg-light);color:var(--text-main);padding:36px 22px 24px;width:min(510px,94vw);max-height:90dvh;overflow:auto;box-shadow:var(--shadow-hover)}
+dialog::backdrop{background:#041e18ac}
+body:has(dialog[open]){overflow:hidden}
+#account .login{margin:0;padding:0;background:transparent;transform:none;box-shadow:none}
+dialog .dismiss{position:absolute;top:3px;right:13px;font-size:28px;background:transparent;border:0;cursor:pointer;color:var(--bg-dark)}
+dialog h2, #account .section-title{color:var(--bg-dark);font-size:1.55rem;margin:0 0 16px}
+#shop label,#shop output{display:block;font-weight:600;margin:12px 0}
+#shop input{padding:10px;width:100%;border:1px solid #90ab9d;border-radius:8px;font:inherit}
+#shop button:not(.dismiss),#selection button,#callback-refresh{border:0;border-radius:8px;padding:10px 14px;cursor:pointer;color:white;background:var(--bg-dark);margin:6px 6px 6px 0}
+#shop button:not(.dismiss):hover,#selection button:hover{background:var(--primary)}
+#shop button:disabled{opacity:.55}
+#items>div{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #ccd7cb;overflow-wrap:anywhere}
+.notice,#selection,.action-row,#callback-form{max-width:500px;margin:12px auto;line-height:1.5}
+#selection pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+#contacts{scroll-margin-top:100px}
+#callback-form input,#callback-form textarea{box-sizing:border-box}
+#login-status{display:block;position:static;color:var(--text-main)}
+@media(max-width:768px){
+  .nav-menu.mobile-open{display:block}
+  .nav-menu ul{flex-wrap:wrap;justify-content:center;gap:12px}
+  header.site-header{padding:10px 12px}
+  .header-actions{gap:10px;flex-wrap:wrap;justify-content:center}
+  #catalog-grid{grid-template-columns:minmax(0,1fr)}
+}
+#callback-form label,#callback-form #callback-status,.product-card h3,.product-card p,.product-card .price{color:white}
+.product-card button{background:var(--accent);border:0;border-radius:8px;color:white;cursor:pointer;padding:10px 20px}
+.product-card button:hover{background:var(--accent-hover)}
+@media(max-width:768px){
+  .split-content .split-title,.split-content .split-desc{color:white}
+  #contacts,#catalog,#about,#home{scroll-margin-top:185px}
+  #contacts form{padding:1rem}
+  #account{padding:30px 12px 12px}
+}

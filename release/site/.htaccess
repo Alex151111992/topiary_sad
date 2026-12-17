@@ -1,0 +1,17 @@
+<IfModule mod_rewrite.c>
+RewriteEngine On
+# Match the registered VK callback and keep cookies on one host.
+RewriteCond %{HTTP_HOST} ^topiary-sad[.]ru$ [NC]
+RewriteRule ^ https://www.topiary-sad.ru%{REQUEST_URI} [R=307,L]
+
+RewriteRule ^tests(?:/|$) - [F,L]
+RewriteRule ^bin(?:/|$) - [F,L]
+RewriteRule ^admin/?$ admin.html [L]
+RewriteRule ^(?:api/catalog|api/admin/.*|media/.*)$ vk-auth.php [L,QSA]
+RewriteRule ^api/auth/.*$ vk-auth.php [L,QSA]
+RewriteRule ^auth/vkid$ vk-auth.php [L,QSA]
+</IfModule>
+
+<FilesMatch "(?i)(^\.|\.(?:sqlite(?:-.*)?|db(?:-.*)?|mjs|log|md)$|^(?:email-auth|catalog)\.php$)">
+    Require all denied
+</FilesMatch>

@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Топиарный Сад — садовые топиарии на заказ</title>
+  <link rel="stylesheet" href="style.css">
+  
+  <!-- Встроенные стили для модального окна (на случай, если style.css еще не подключен или пуст) -->
+  <style>
+    .modal-overlay {
+      display: none; 
+      position: fixed;
+      z-index: 9999;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      background-color: rgba(0,0,0,0.8);
+      justify-content: center;
+      align-items: center;
+    }
+    .modal-overlay.active {
+      display: flex;
+    }
+    .modal-content {
+      position: relative;
+      max-width: 90vw;
+      max-height: 90vh;
+    }
+    .modal-img {
+      max-width: 100%;
+      max-height: 85vh;
+      object-fit: contain;
+    }
+    .close-btn {
+      position: absolute;
+      top: -40px;
+      right: 0;
+      color: #fff;
+      font-size: 40px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+  </style>
+<link rel="stylesheet" href="auth.css"><link rel="stylesheet" href="shop.css"></head>
+<body>
+
+<header class="site-header">
+  <a href="#home" class="logo">
+    <img src="thumbs/0.webp" data-full="image/logo.svg.jpeg" fetchpriority="high" alt="Логотип Топиарный Сад" width="44" height="44">
+    <span class="logo-text"></span>
+  </a>
+
+  
+
+  <div class="header-actions">
+    <button id="login-nav" class="btn-vk">Войти</button>
+    <div role="button" tabindex="0" aria-label="Корзина" class="cart-widget">
+      <span class="cart-count">0</span> шт. |
+      <span class="cart-total">0 ₽</span>
+    </div>
+    <button class="burger" aria-label="Меню">☰</button>
+  </div>
+
+  <nav class="nav-menu">
+    <ul>
+      <li><a href="#home">Главная</a></li>
+      <li><a href="#catalog">Каталог</a></li>
+      <li><a href="#about">О нас</a></li>
+      <li><a href="#contacts">Контакты</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main>
+<section id="home" class="hero-split">
+      <div class="split-container">
+    <!-- ЛЕВАЯ ЧАСТЬ: ФОТО (ПОДЛОЖКА) -->
+    <div class="split-image">
+      <!-- Замени src на путь к твоему фото 1 -->
+      <img src="thumbs/1.webp" data-full="image/diting_result_e9d89c02f51e11f1bf332aeec1ddf029_1.jpeg" fetchpriority="high" alt="Топиарий шар" class="split-img">
+    </div>
+
+   <!-- ПРАВАЯ ЧАСТЬ: ТЕКСТ И КНОПКА -->
+    <div class="split-content">
+      <h1 class="split-title">Садовые топиарии ручной работы</h1>
+      <p class="split-desc">
+        Создайте уникальный ландшафт: долговечные топиарии из натуральных и искусственных материалов. 
+        Каждый элемент — это авторская скульптура, созданная вручную по индивидуальным эскизам.
+      </p>
+      <a href="#catalog" class="btn btn-primary">Перейти в каталог</a>
+    </div>
+  </div>
+  </section>
+
+  <!-- ПРЕИМУЩЕСТВА -->
+  <section class="why-choose-us" id="about">
+    <div class="container">
+      <h2 class="section-title">Почему выбирают нас</h2>
+      <div class="features-grid">
+        <div class="feature-item">
+          <h3>Искусство ручной работы</h3>
+          <p>Каждый топиарий — не просто декор, а авторская скульптура, созданная вручную по индивидуальным эскизам. Мастера прорабатывают каждую линию и изгиб, чтобы фигура стала выразительным акцентом вашего сада.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Премиальные материалы и<br>долговечность</h3>
+          <p>Мы используем только проверенные, износостойкие материалы. Каркас из прочной стали, покрытие из премиального искусственного газона и надёжные крепления выдерживают любые погодные условия.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Уникальность по вашему замыслу</h3>
+          <p>Мы не работаем по шаблонам: каждый проект создаётся с учётом особенностей вашего участка и ваших пожеланий. Наши дизайнеры помогут воплотить идею, а мастера — реализовать её с ювелирной точностью.</p>
+        </div>
+        <div class="feature-item">
+          <h3>Статус и эстетика вашего пространства</h3>
+          <p>Топиарий — это выразительный элемент ландшафтного дизайна, который придаёт саду благородство и завершённость. С такой деталью ваш участок выглядит продуманным, стильным и по‑настоящему дорогим.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ГАЛЕРЕЯ ФОРМ ТОПИАРИЕВ -->
+  <section class="topiary-gallery">
+    <div class="container">
+      <div class="gallery-grid">
+        <!-- Добавлен onclick для открытия модалки -->
+        <div class="gallery-item" onclick="openGalleryModal(this)">
+          <img src="thumbs/2.webp" data-full="image/lHRMw2srcJIw9KQGMHCzneODS94RflhxfPedE9g9YZczuIHb8jQeV5moOAi_iQvp2XYjUJv1aMqpgbR136j1UO5g.jpg" loading="lazy" decoding="async" alt="Топиарий шар" class="gallery-img">
+        </div>
+        <div class="gallery-item" onclick="openGalleryModal(this)">
+          <img src="thumbs/3.webp" data-full="image/stwigU8hQY9_WcORXM3NAxDSA--kiRD8YRsnS8_mPefsN7DEeUUhskRvsLxAAcdF8TodcSG77u7vifGSAMzTJTcG.jpg" loading="lazy" decoding="async" alt="Топиарий конус" class="gallery-img">
+        </div>
+        <div class="gallery-item" onclick="openGalleryModal(this)">
+          <img src="thumbs/4.webp" data-full="image/csxn4LzKNK_kqXNKT2yILBDoGUz2Y8-2Wxs0FZxiS8FDeQ7qS9xG0f-ImebTYjnkMkGnmmKO_mnWwFG-GZLLSDjw.jpg" loading="lazy" decoding="async" alt="Топиарий сердце" class="gallery-img">
+        </div>
+        <div class="gallery-item" onclick="openGalleryModal(this)">
+          <img src="thumbs/5.webp" data-full="image/9vInVhGxQyIGIg_kc5oY7_fF-7ZzWI1d4e5ZBqxT0itvan2l_kulWbvH2J_ok6F-iXWp5RnV3K6HLMOdBvbGGalf.jpg" loading="lazy" decoding="async" alt="Топиарий гриб" class="gallery-img">
+        </div>
+        <div class="gallery-item" onclick="openGalleryModal(this)">
+          <img src="thumbs/6.webp" data-full="image/ZlPB558eCUL2bZC52qTQuuMeSx_EvmhENdzWFGVknD30QJDjn7PO_Dy16szgsmXf9JakhemPB5v6j02mL6W0SQzt.jpg" loading="lazy" decoding="async" alt="Топиарий абстрактная форма" class="gallery-img">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- МОДАЛЬНОЕ ОКНО (ДОБАВЛЕНО ВНУТРЬ BODY ПЕРЕД FOOTER) -->
+  <div id="imageModal" class="modal-overlay" onclick="if (event.target === this) closeGalleryModal();">
+    <div class="modal-content">
+      <span class="close-btn" onclick="closeGalleryModal()">&times;</span>
+      <img id="modalImage" class="modal-img" src="" alt="Большая картинка">
+    </div>
+  </div>
+
+  <!-- КАТАЛОГ ТОВАРОВ -->
+  <section id="catalog">
+    <h2 class="section-title">Каталог топиарных изделий</h2>
+    <div id="catalog-grid">
+      <p style="grid-column: 1/-1; text-align:center; color:#777;">Загрузка каталога...</p>
+    </div>
+  </section>
+
+  <!-- ФОРМА ЗАЯВКИ -->
+  <section id="contacts">
+    <h2 class="section-title">Заказать индивидуальный топиарий</h2>
+    <div class="action-row"><button type="button" class="btn btn-primary" id="calc-open">Рассчитать стоимость</button></div>
+<p class="notice">Цена ориентировочная. Мастер отдельно уточнит сложность работы и стоимость доставки. Возможна отправка транспортной компанией. Заказ и сроки доставки подтвердим по телефону.</p>
+<div id="selection" hidden><pre></pre><button type="button">Убрать из заявки</button></div><form id="callback-form" method="post" action="callback-request.php" style="max-width: 500px;">
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="name">Ваше имя</label>
+          <input type="text" id="name" name="name" autocomplete="name" maxlength="80" required placeholder="Иван Иванов" style="width:100%; padding:8px;">
+        </div>
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="phone">Телефон</label>
+          <input type="tel" id="phone" name="phone" autocomplete="tel" maxlength="30" required placeholder="+7 (920) 013-23-88" style="width:100%; padding:8px;">
+        </div>
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="message">Описание заказа</label>
+          <textarea id="message" name="message" rows="4" maxlength="1000" placeholder="Например: шар 70 см, в стиле прованс..." style="width:100%; padding:8px;"></textarea>
+        </div>
+        <div class="form-group" style="margin-bottom: 1rem;">
+          <label for="callback-check">Проверка от спама</label>
+          <span id="callback-question">Загружаем пример…</span>
+          <input id="callback-check" name="answer" type="text" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required aria-describedby="callback-question" style="width:100%; padding:8px;">
+          <button type="button" id="callback-refresh" hidden>Обновить пример</button>
+        </div>
+        <button type="submit" class="btn btn-admin-primary" disabled>Отправить заявку</button>
+        <p id="callback-status" role="status"></p>
+        <noscript>Включите JavaScript для заявки или позвоните по телефону внизу страницы.</noscript>
+      </form>
+  </section>
+</main>
+
+<footer>
+  <p>&copy; 2026 Топиарий Сад. Все права защищены.</p>
+  <p>Адрес: Нижегородская область, д. Малая Ельня</p>
+</footer>
+<dialog id="account"><button type="button" class="dismiss" aria-label="Закрыть">×</button><section id="login" class="login" aria-labelledby="login-title">
+      <h2 id="login-title" class="section-title">Вход на сайт</h2>
+      <div id="login-choices" class="auth-content">
+        <p class="auth-intro">Войдите через VK или используйте почту и пароль.</p>
+        <div class="login-providers">
+          <button class="btn login-vk" type="button" data-login-provider="vk" disabled>Войти через VK ID</button>
+        </div>
+        <p id="vk-availability" class="auth-hint"></p>
+        <div class="auth-divider"><span>или по почте</span></div>
+        <div class="auth-switch" aria-label="Вход или регистрация">
+          <button type="button" id="choose-login" aria-pressed="true">Войти</button>
+          <button type="button" id="choose-register" aria-pressed="false">Зарегистрироваться</button>
+        </div>
+        <form id="email-login" class="auth-form" method="post" action="/api/auth/login">
+          <div class="form-group">
+            <label for="login-email">Электронная почта</label>
+            <input id="login-email" name="email" type="email" autocomplete="username" maxlength="254" required placeholder="name@example.ru" />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Пароль</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="128" required />
+          </div>
+          <button class="btn" type="submit" disabled>Войти по почте</button>
+        </form>
+        <form id="email-register" class="auth-form" method="post" action="/api/auth/register" hidden>
+          <div class="form-group">
+            <label for="register-email">Электронная почта</label>
+            <input id="register-email" name="email" type="email" autocomplete="username" maxlength="254" required placeholder="name@example.ru" />
+          </div>
+          <div class="form-group">
+            <label for="register-password">Придумайте пароль</label>
+            <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" aria-describedby="password-hint" required />
+            <p id="password-hint" class="auth-hint">От 15 до 128 символов. Можно использовать длинную фразу с пробелами.</p>
+          </div>
+          <div class="form-group">
+            <label for="register-confirm">Повторите пароль</label>
+            <input id="register-confirm" name="confirmPassword" type="password" autocomplete="new-password" minlength="15" maxlength="128" required />
+          </div>
+          <button class="btn" type="submit" disabled>Создать аккаунт</button>
+        </form>
+      </div>
+      <div id="account-panel" class="auth-content" hidden>
+        <p id="account-label"></p>
+        <a id="admin-link" class="btn" href="/admin" hidden>Управление каталогом</a>
+        <button id="logout-button" class="btn" type="button">Выйти из аккаунта</button>
+      </div>
+      <p id="login-status" role="status">Для входа требуется подключение к серверу сайта.</p>
+      <noscript>Для входа и регистрации включите JavaScript в браузере.</noscript>
+    </section></dialog>
+<dialog id="shop"><button type="button" class="dismiss" aria-label="Закрыть">×</button>
+<div id="calc"><h2>Расчёт стоимости</h2><form id="dimensions">
+<label>Высота, см<input type="number" min="1" max="2000" step="0.1" required name="height"></label>
+<label>Ширина, см<input type="number" min="1" max="2000" step="0.1" required name="width"></label>
+<label>Глубина, см<input type="number" min="1" max="2000" step="0.1" required name="depth"></label>
+<button class="btn btn-primary">Рассчитать</button></form>
+<p>80 000 ₽ за м³, минимум 1 000 ₽. Сложность и доставка рассчитываются отдельно.</p>
+<output aria-live="polite"></output><div id="options" hidden><button id="add">В корзину</button><button id="request">Заявка с расчётом</button></div></div>
+<div id="basket" hidden><h2>Корзина</h2><div id="items"></div><p id="total"></p><button id="checkout">Оформить заявку</button></div></dialog><!-- СКРИПТЫ -->
+<script src="vk-id/auth.js?v=20261217"></script>
+
+<!-- ЛОГИКА ГАЛЕРЕИ (Работает даже если script.js сломан) -->
+<script>
+  function openGalleryModal(item) {
+    const img = item.querySelector('img');
+    if (img) {
+      const modal = document.getElementById('imageModal');
+      const modalImg = document.getElementById('modalImage');
+      
+      modalImg.src = img.dataset.full || img.src;
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden'; // Блокируем прокрутку фона
+    }
+  }
+
+  function closeGalleryModal() {
+    const modal = document.getElementById('imageModal');
+    modal.classList.remove('active');
+    document.body.style.overflow = ''; // Возвращаем прокрутку
+  }
+</script>
+
+<script src="script.js?v=20261217"></script>
+<script src="shop.js?v=20261217"></script><script src="callback-form.js?v=20261217"></script></body>
+</html>
