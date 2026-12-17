@@ -1,22 +1,10 @@
-# Автоматические PR с обновлениями зависимостей; каждый PR проходит весь CI (тесты + SCA).
 version: 2
 updates:
-  - package-ecosystem: npm
-    directory: /app
-    schedule: { interval: weekly, day: monday }
-    open-pull-requests-limit: 10
-    groups:
-      dev-dependencies:
-        dependency-type: development
-
-  - package-ecosystem: docker
-    directory: /docker
-    schedule: { interval: weekly, day: monday }
-
-  - package-ecosystem: docker-compose
-    directory: /deploy
-    schedule: { interval: weekly, day: monday }
-
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly, day: monday }
+    schedule:
+      interval: monthly
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: monthly

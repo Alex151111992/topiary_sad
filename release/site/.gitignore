@@ -1,0 +1,3 @@
+# The root .gitignore drops every image/ folder; the site needs this one
+# (logo and gallery used by index.html), so the Docker build can include it.
+!image/

@@ -1,75 +1,45 @@
-# Caddy — единственная точка входа снаружи (порты 80/443).
-# Сертификат Let's Encrypt выпускается и продлевается автоматически.
-# SITE_DOMAIN и ACME_EMAIL задаются в deploy/.env на сервере.
+# HTTPS edge for topiary-sad.ru. Certificates: Let's Encrypt (TLS_MODE=acme)
+# or Caddy's local CA for tests before DNS points here (TLS_MODE=internal).
 {
 	email {$ACME_EMAIL}
-	admin off
-	# trusted_proxies не задан: Caddy — граница, заголовкам X-Forwarded-* от клиентов не доверяем.
+}
+
+(tls-acme) {
+	# Default: automatic HTTPS with Let's Encrypt / ZeroSSL.
+}
+
+(tls-internal) {
+	tls internal
+}
+
+(site) {
+	import tls-{$TLS_MODE:acme}
+
+	request_body {
+		max_size 6MB
+	}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		?X-Content-Type-Options "nosniff"
+		?X-Frame-Options "SAMEORIGIN"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+
+	# Host is passed unchanged: the PHP code checks it against SITE_ORIGIN.
+	# The apex -> www redirect stays in release/site/.htaccess.
+	reverse_proxy app:80
+
 	log {
 		output stdout
 		format json
 	}
 }
 
-{$SITE_DOMAIN} {
-	encode zstd gzip
-
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
-		-Server
-	}
-
-	# Служебные проверки приложения наружу не публикуются.
-	@internal path /healthz /readyz
-	respond @internal 404
-
-	handle /api/* {
-		request_body {
-			max_size 16KB
-		}
-		reverse_proxy app:3000 {
-			# Caddy сам выставляет X-Forwarded-For с реальным адресом клиента.
-			transport http {
-				dial_timeout 3s
-				response_header_timeout 15s
-			}
-		}
-	}
-
-	handle {
-		root * /srv/www
-		@images path /image/*
-		header @images Cache-Control "public, max-age=604800"
-		@pages path / /index.html
-		header @pages Cache-Control "no-cache"
-		file_server
-	}
-
-	# Журнал доступа без cookie и без одноразовых параметров OAuth (code/state/device_id).
-	log {
-		output stdout
-		format filter {
-			wrap json
-			fields {
-				request>headers>Cookie delete
-				request>headers>Authorization delete
-				resp_headers>Set-Cookie delete
-				request>uri query {
-					replace code REDACTED
-					replace state REDACTED
-					replace device_id REDACTED
-				}
-			}
-		}
-	}
-}
-
-# Healthcheck контейнера (docker compose), доступен только внутри контейнера.
-http://127.0.0.1:8081 {
-	bind 127.0.0.1
-	respond /health "ok" 200
+{$SITE_DOMAIN}, {$SITE_APEX_DOMAIN} {
+	import site
 }

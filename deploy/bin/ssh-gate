@@ -1,0 +1,13 @@
+#!/bin/sh
+# Forced command for the CI deploy key. In ~deploy/.ssh/authorized_keys:
+#   restrict,command="/srv/topiary/bin/ssh-gate" ssh-ed25519 AAAA... github-actions-deploy
+# The key can run exactly one thing: `deploy <tag>`. No shell, no forwarding.
+set -eu
+set -f
+# shellcheck disable=SC2086  # word splitting is intended; globbing is off
+set -- ${SSH_ORIGINAL_COMMAND:-}
+if [ "$#" -eq 2 ] && [ "$1" = deploy ]; then
+	exec /srv/topiary/bin/deploy.sh "$2"
+fi
+echo "ssh-gate: command not allowed" >&2
+exit 1

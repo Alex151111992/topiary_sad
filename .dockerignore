@@ -1,14 +1,11 @@
-# Белый список: в контекст сборки попадает только то, что нужно образам.
-# Всё остальное (legacy PHP, дубли, .git, секреты, node_modules) исключено.
+# Only what the image needs. The rest of the repository (old versions,
+# release zip, prototypes) stays out of the build context.
 *
-!app/package.json
-!app/package-lock.json
-!app/src/
-!app/migrations/
-!deploy/caddy/Caddyfile
-!index.html
-!style.css
-!script.js
-!lead-form.js
-!vk-id/auth.js
-!topiary-sad.ru/image/
+!Dockerfile
+!docker/
+!release/site/
+!deploy/compose.yaml
+!deploy/caddy/
+**/.DS_Store
+**/Thumbs.db
+release/site/.gitignore

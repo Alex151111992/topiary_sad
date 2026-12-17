@@ -1,0 +1,31 @@
+#!/usr/local/bin/php
+<?php
+// Docker HEALTHCHECK: Apache answers, PHP runs, the private SQLite store is writable.
+declare(strict_types=1);
+
+$origin = getenv('SITE_ORIGIN') ?: '';
+$host = parse_url($origin, PHP_URL_HOST);
+$port = parse_url($origin, PHP_URL_PORT);
+if (!is_string($host) || $host === '') {
+    fwrite(STDERR, "SITE_ORIGIN is not set\n");
+    exit(1);
+}
+$context = stream_context_create(['http' => [
+    'header' => 'Host: ' . $host . ($port ? ':' . $port : '') . "\r\n",
+    'timeout' => 5,
+    'ignore_errors' => true,
+    'follow_location' => 0,
+]]);
+$body = @file_get_contents('http://127.0.0.1/api/auth/session', false, $context);
+$status = $http_response_header[0] ?? 'no response';
+if ($body === false || !preg_match('~^HTTP/\S+ 200 ~', $status)) {
+    fwrite(STDERR, "unhealthy: $status\n");
+    exit(1);
+}
+$data = json_decode($body, true);
+// vk-auth.php lists "email" only when accounts.sqlite can be opened.
+if (!is_array($data) || !in_array('email', $data['providers'] ?? [], true)) {
+    fwrite(STDERR, "unhealthy: account storage unavailable\n");
+    exit(1);
+}
+exit(0);

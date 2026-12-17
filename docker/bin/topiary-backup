@@ -1,0 +1,64 @@
+#!/bin/sh
+# Consistent backup of the site's private data:
+#   accounts.sqlite  - accounts, admin roles, catalog (online copy via VACUUM INTO)
+#   catalog-images/  - photos uploaded in /admin
+# Sessions are not backed up on purpose: they expire within an hour.
+#
+# Output: $BACKUP_OUT/topiary-<UTC time>.tar.gz and a .sha256 next to it.
+# Runs as www-data (uid 33) in the "backup" compose service.
+set -eu
+
+log() { printf 'topiary-backup: %s\n' "$*" >&2; }
+fail() { log "ERROR: $*"; exit 1; }
+
+db=${AUTH_DB_PATH:?AUTH_DB_PATH is required}
+data_dir=$(dirname "$db")
+out=${BACKUP_OUT:-/backups}
+keep_days=${BACKUP_KEEP_DAYS:-14}
+case "$keep_days" in ''|*[!0-9]*|0) fail "BACKUP_KEEP_DAYS must be a positive integer" ;; esac
+
+{ [ -d "$out" ] && [ -w "$out" ]; } || fail "$out is not a writable directory (host dir must be owned by uid 33)"
+[ -f "$db" ] || fail "$db does not exist yet: nothing to back up"
+
+umask 077
+exec 9>"$out/.lock"
+flock -n 9 || fail "another backup is running"
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+name="topiary-$stamp.tar.gz"
+work="$out/.work-$stamp"
+part="$out/.$name.part"
+cleanup() { rm -rf "$work" "$part"; }
+trap cleanup EXIT INT TERM
+mkdir "$work"
+
+# Snapshot the database first, then the photos. A photo replaced in /admin during
+# these few seconds may be missing from the archive; everything else is consistent.
+# shellcheck disable=SC2016  # PHP code, not shell
+php -d display_errors=stderr -r '
+    $src = $argv[1]; $dst = $argv[2];
+    $db = new PDO("sqlite:" . $src, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $db->exec("PRAGMA busy_timeout = 10000");
+    $db->prepare("VACUUM INTO ?")->execute([$dst]);
+    $copy = new PDO("sqlite:" . $dst, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $check = $copy->query("PRAGMA integrity_check")->fetchColumn();
+    if ($check !== "ok") { fwrite(STDERR, "integrity_check: $check\n"); exit(1); }
+    $tables = $copy->query("SELECT COUNT(*) FROM sqlite_master WHERE type = \x27table\x27")->fetchColumn();
+    fwrite(STDERR, "database snapshot ok, tables: $tables\n");
+' "$db" "$work/$(basename "$db")" || fail "database snapshot failed"
+
+set -- -C "$work" "$(basename "$db")"
+if [ -d "$data_dir/catalog-images" ]; then
+	set -- "$@" -C "$data_dir" catalog-images
+fi
+tar -czf "$part" "$@" || fail "tar failed"
+tar -tzf "$part" >/dev/null || fail "archive verification failed"
+
+mv "$part" "$out/$name"
+(cd "$out" && sha256sum "$name" > "$name.sha256")
+log "created $out/$name ($(du -h "$out/$name" | cut -f1))"
+
+# Retention runs only after a successful backup, so old copies are never
+# removed while new ones are failing.
+find "$out" -maxdepth 1 -type f \( -name 'topiary-*.tar.gz' -o -name 'topiary-*.tar.gz.sha256' \) \
+	-mtime +"$keep_days" -print -delete | sed 's/^/topiary-backup: removed /' >&2
