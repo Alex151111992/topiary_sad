@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Каталог — панель администратора Топиарий Сад</title>
-  <link rel="stylesheet" href="admin.css">
-  <script src="admin.js" defer></script>
+  <link rel="stylesheet" href="admin.css?v=gallery1">
+  <script src="admin.js?v=gallery1" defer></script>
 </head>
 <body>
   <header class="admin-header"><a class="brand" href="/">Топиарий Сад</a><span>Панель администратора</span><a href="/#catalog">Посмотреть сайт ↗</a></header>
@@ -36,6 +36,9 @@
             <label>Фотография<input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-hint"></label>
             <p id="photo-hint" class="hint">JPEG, PNG или WebP до 4 МБ. Максимум 4096×4096 и 8 мегапикселей.</p>
             <label class="checkbox"><input type="checkbox" name="removePhoto" value="1">Убрать сохранённое фото</label>
+            <label>Дополнительные фотографии<input id="extra-files" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+            <p class="hint">До 6 дополнительных фото по 4 МБ. Можно добавлять по одному. Изменения вступят в силу после сохранения.</p>
+            <div id="extra-list"></div>
             <label>Публикация<select name="published"><option value="1">Показать в каталоге</option><option value="0">Сохранить как черновик</option></select></label>
             <p id="save-status" role="status" aria-live="polite"></p>
             <div class="form-actions"><button type="submit" class="primary">Сохранить изделие</button><button type="button" id="cancel-edit" class="secondary">Отменить</button></div>

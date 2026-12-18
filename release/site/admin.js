@@ -25,15 +25,44 @@
     $('#preview-image').src=photoUrl || (form.elements.removePhoto.checked ? '' : savedImage) || '/assets/catalog-placeholder.svg';
     $('#preview-publication').textContent=form.elements.published.value==='1' ? 'После сохранения товар будет доступен посетителям сайта.' : 'Черновик доступен только администратору.';
   }
+  let extras=[], removed=[];
+  function renderExtras() {
+    const list=$('#extra-list');
+    list.replaceChildren();
+    extras.forEach((item,i)=>{
+      const row=document.createElement('div'), pic=new Image(), action=document.createElement('button');
+      pic.src=item.url; pic.alt='Фото '+(i+1);
+      action.type='button'; action.className='secondary'; action.textContent='Убрать';
+      action.setAttribute('aria-label','Убрать фото '+(i+1));
+      action.onclick=()=>{
+        if(saving)return;
+        if(item.file) URL.revokeObjectURL(item.url); else removed.push(item.url);
+        extras.splice(i,1); renderExtras();
+      };
+      row.append(pic,action); list.append(row);
+    });
+  }
+  function loadExtras(product) {
+    for(const x of extras) if(x.file) URL.revokeObjectURL(x.url);
+    extras=(product?.gallery || []).map(url=>({url})); removed=[]; renderExtras();
+  }
+  $('#extra-files').onchange=e=>{
+    const files=Array.from(e.target.files); e.target.value='';
+    if(files.length+extras.length>6) return message('#save-status','Максимум 6 дополнительных фото.',true);
+    if(files.some(f=>f.size>4194304 || !['image/jpeg','image/webp','image/png'].includes(f.type)))
+      return message('#save-status','Выберите JPEG, PNG или WebP до 4 МБ.',true);
+    for(const file of files) extras.push({file,url:URL.createObjectURL(file)});
+    message('#save-status',''); renderExtras();
+  };
   function revokePhoto() { if(photoUrl) URL.revokeObjectURL(photoUrl); photoUrl=''; }
-  function closeEditor() { revokePhoto(); $('#editor').hidden=true; form.reset(); savedImage=''; message('#save-status',''); }
+  function closeEditor() { loadExtras(); revokePhoto(); $('#editor').hidden=true; form.reset(); savedImage=''; message('#save-status',''); }
   function openEditor(product=null) {
     if (saving) return;
     closeEditor(); $('#editor').hidden=false;
     $('#editor-title').textContent=product ? 'Редактировать изделие' : 'Новое изделие';
     for(const key of ['id','version','name','desc','price','category']) form.elements[key].value=product?.[key] ?? '';
     form.elements.published.value=product ? (product.published ? '1':'0') : '1';
-    savedImage=product?.img || ''; preview();
+    loadExtras(product); savedImage=product?.img || ''; preview();
     $('#editor').scrollIntoView({behavior:'smooth',block:'start'}); form.elements.name.focus({preventScroll:true});
   }
   function filters() {
@@ -77,7 +106,12 @@
   });
   form.addEventListener('submit',async event=>{
     event.preventDefault(); if(saving || !csrf || !form.reportValidity())return;
-    const data=new FormData(form); saving=true;
+    const data=new FormData(form);
+    const fresh=extras.filter(x=>x.file);
+    data.set('extraCount',String(fresh.length));
+    fresh.forEach((x,i)=>data.append('extra'+i,x.file));
+    removed.forEach(url=>data.append('dropPhotos[]',url));
+    saving=true;
     for(const control of form.elements) control.disabled=true;
     $('#new-product').disabled=$('#close-editor').disabled=true; renderList(); message('#save-status','Сохраняем изделие…');
     try {
@@ -85,7 +119,7 @@
       // Update the visible state from the persisted server row before refreshing the list.
       const index=products.findIndex(p=>p.id===result.product.id);
       if(index<0) products.unshift(result.product); else products[index]=result.product;
-      filters(); renderList(); savedImage=result.product.img; revokePhoto();
+      filters(); renderList(); loadExtras(result.product); savedImage=result.product.img; revokePhoto();
       form.elements.id.value=result.product.id; form.elements.version.value=result.product.version;
       $('#photo').value=''; form.elements.removePhoto.checked=false; preview();
       $('#editor-title').textContent='Редактировать изделие';

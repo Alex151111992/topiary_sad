@@ -43,7 +43,7 @@
       font-weight: bold;
     }
   </style>
-<link rel="stylesheet" href="auth.css"><link rel="stylesheet" href="shop.css"></head>
+<link rel="stylesheet" href="auth.css"><link rel="stylesheet" href="shop.css?v=gallery1"></head>
 <body>
 
 <header class="site-header">
@@ -95,13 +95,14 @@
   </section>
 
   <!-- ПРЕИМУЩЕСТВА -->
+  <div class="benefits-band">
   <section class="why-choose-us" id="about">
     <div class="container">
       <h2 class="section-title">Почему выбирают нас</h2>
       <div class="features-grid">
         <div class="feature-item">
           <h3>Искусство ручной работы</h3>
-          <p>Каждый топиарий — не просто декор, а авторская скульптура, созданная вручную по индивидуальным эскизам. Мастера прорабатывают каждую линию и изгиб, чтобы фигура стала выразительным акцентом вашего сада.</p>
+          <p>Каждый топиарий — не просто декор, а авторская скульптура, созданная вручную по индивидуальным эскизам. Мастера прорабатывают каждую линию и изгиб, чтобы фигура стала выразительным акцентом вашего пространства.</p>
         </div>
         <div class="feature-item">
           <h3>Премиальные материалы и<br>долговечность</h3>
@@ -113,7 +114,7 @@
         </div>
         <div class="feature-item">
           <h3>Статус и эстетика вашего пространства</h3>
-          <p>Топиарий — это выразительный элемент ландшафтного дизайна, который придаёт саду благородство и завершённость. С такой деталью ваш участок выглядит продуманным, стильным и по‑настоящему дорогим.</p>
+          <p>Топиарий — это выразительный элемент ландшафтного дизайна, интерьера и экстерьера, который придаёт благородство и завершённость. С такой деталью ваше пространство выглядит продуманным, стильным и по‑настоящему дорогим.</p>
         </div>
       </div>
     </div>
@@ -125,24 +126,25 @@
       <div class="gallery-grid">
         <!-- Добавлен onclick для открытия модалки -->
         <div class="gallery-item" onclick="openGalleryModal(this)">
-          <img src="thumbs/2.webp" data-full="image/lHRMw2srcJIw9KQGMHCzneODS94RflhxfPedE9g9YZczuIHb8jQeV5moOAi_iQvp2XYjUJv1aMqpgbR136j1UO5g.jpg" loading="lazy" decoding="async" alt="Топиарий шар" class="gallery-img">
+          <img src="thumbs/2.webp" data-full="image/lHRMw2srcJIw9KQGMHCzneODS94RflhxfPedE9g9YZczuIHb8jQeV5moOAi_iQvp2XYjUJv1aMqpgbR136j1UO5g.jpg" loading="lazy" decoding="async" alt="Дерево с фигурой медведя" class="gallery-img">
         </div>
         <div class="gallery-item" onclick="openGalleryModal(this)">
-          <img src="thumbs/3.webp" data-full="image/stwigU8hQY9_WcORXM3NAxDSA--kiRD8YRsnS8_mPefsN7DEeUUhskRvsLxAAcdF8TodcSG77u7vifGSAMzTJTcG.jpg" loading="lazy" decoding="async" alt="Топиарий конус" class="gallery-img">
+          <img src="thumbs/3.webp" data-full="image/stwigU8hQY9_WcORXM3NAxDSA--kiRD8YRsnS8_mPefsN7DEeUUhskRvsLxAAcdF8TodcSG77u7vifGSAMzTJTcG.jpg" loading="lazy" decoding="async" alt="Домик с башней" class="gallery-img">
         </div>
         <div class="gallery-item" onclick="openGalleryModal(this)">
-          <img src="thumbs/4.webp" data-full="image/csxn4LzKNK_kqXNKT2yILBDoGUz2Y8-2Wxs0FZxiS8FDeQ7qS9xG0f-ImebTYjnkMkGnmmKO_mnWwFG-GZLLSDjw.jpg" loading="lazy" decoding="async" alt="Топиарий сердце" class="gallery-img">
+          <img src="thumbs/174.webp" data-full="image/гриб.jpg" loading="lazy" decoding="async" alt="Топиарий в форме гриба" class="gallery-img">
         </div>
         <div class="gallery-item" onclick="openGalleryModal(this)">
-          <img src="thumbs/5.webp" data-full="image/9vInVhGxQyIGIg_kc5oY7_fF-7ZzWI1d4e5ZBqxT0itvan2l_kulWbvH2J_ok6F-iXWp5RnV3K6HLMOdBvbGGalf.jpg" loading="lazy" decoding="async" alt="Топиарий гриб" class="gallery-img">
+          <img src="thumbs/175.webp" data-full="image/Олафы.jpg" loading="lazy" decoding="async" alt="Два снеговика" class="gallery-img">
         </div>
         <div class="gallery-item" onclick="openGalleryModal(this)">
-          <img src="thumbs/6.webp" data-full="image/ZlPB558eCUL2bZC52qTQuuMeSx_EvmhENdzWFGVknD30QJDjn7PO_Dy16szgsmXf9JakhemPB5v6j02mL6W0SQzt.jpg" loading="lazy" decoding="async" alt="Топиарий абстрактная форма" class="gallery-img">
+          <img src="thumbs/176.webp" data-full="image/Пано.jpg" loading="lazy" decoding="async" alt="Декоративные панно" class="gallery-img">
         </div>
       </div>
     </div>
   </section>
 
+  </div>
   <!-- МОДАЛЬНОЕ ОКНО (ДОБАВЛЕНО ВНУТРЬ BODY ПЕРЕД FOOTER) -->
   <div id="imageModal" class="modal-overlay" onclick="if (event.target === this) closeGalleryModal();">
     <div class="modal-content">
@@ -194,6 +196,13 @@
   <p>&copy; 2026 Топиарий Сад. Все права защищены.</p>
   <p>Адрес: Нижегородская область, д. Малая Ельня</p>
 </footer>
+<dialog id="product-view" aria-labelledby="product-name">
+  <button type="button" class="dismiss" aria-label="Закрыть карточку" autofocus>×</button>
+  <div class="product-layout">
+    <div><img id="product-photo" alt=""><div id="product-thumbs" aria-label="Фотографии"></div></div>
+    <div class="product-info"><small></small><h2 id="product-name"></h2><p></p><strong></strong><button class="btn btn-primary" type="button">В корзину</button></div>
+  </div>
+</dialog>
 <dialog id="account"><button type="button" class="dismiss" aria-label="Закрыть">×</button><section id="login" class="login" aria-labelledby="login-title">
       <h2 id="login-title" class="section-title">Вход на сайт</h2>
       <div id="login-choices" class="auth-content">
@@ -262,6 +271,7 @@
       const modal = document.getElementById('imageModal');
       const modalImg = document.getElementById('modalImage');
       
+      modalImg.alt = img.alt;
       modalImg.src = img.dataset.full || img.src;
       modal.classList.add('active');
       document.body.style.overflow = 'hidden'; // Блокируем прокрутку фона
@@ -275,6 +285,6 @@
   }
 </script>
 
-<script src="script.js?v=20261217"></script>
+<script src="script.js?v=gallery1"></script>
 <script src="shop.js?v=20261217"></script><script src="callback-form.js?v=20261217"></script></body>
 </html>

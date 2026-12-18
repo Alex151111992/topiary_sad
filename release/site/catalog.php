@@ -16,6 +16,11 @@ function catalogDb(): PDO {
         image TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL
     )');
     $db->exec('CREATE TABLE IF NOT EXISTS catalog_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    $db->exec('CREATE TABLE IF NOT EXISTS product_photos (
+        product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL, image TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(product_id,position)
+    )');
     // A marker prevents products reappearing if an operator empties the table later.
     $db->exec('BEGIN IMMEDIATE');
     try {
@@ -71,12 +76,19 @@ function catalogMutation(): void {
         !hash_equals(catalogCsrf(readCookie(SESSION_COOKIE) ?? ''), $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '')) {
         emailJson(403, ['error'=>'Обновите страницу и повторите действие.']);
     }
-    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 5*1024*1024) emailJson(413,['error'=>'Запрос слишком большой. Фото должно быть не более 4 МБ.']);
+    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 29*1024*1024) emailJson(413,['error'=>'Запрос слишком большой. Фото должно быть не более 4 МБ.']);
+}
+
+function catalogPhotos(int $id): array {
+    $q = catalogDb()->prepare('SELECT image FROM product_photos WHERE product_id=? ORDER BY position');
+    $q->execute([$id]);
+    return $q->fetchAll(PDO::FETCH_COLUMN);
 }
 
 function catalogRow(array $row, bool $admin): array {
     $product = ['id'=>(int)$row['id'],'name'=>$row['name'],'desc'=>$row['description'],
         'price'=>(int)$row['price_cents']/100,'category'=>$row['category'],'img'=>$row['image']];
+    $product['gallery'] = catalogPhotos((int)$row['id']);
     if ($admin) $product += ['published'=>(bool)$row['published'],'version'=>(int)$row['version'],'updatedAt'=>(int)$row['updated_at']];
     return $product;
 }
@@ -98,8 +110,8 @@ function catalogImageDir(): string {
     return $dir;
 }
 
-function catalogUpload(): ?string {
-    $file = $_FILES['photo'] ?? null;
+function catalogUpload(string $key='photo'): ?string {
+    $file = $_FILES[$key] ?? null;
     if ($file === null || ($file['error'] ?? null) === UPLOAD_ERR_NO_FILE) return null;
     if (!is_array($file) || !is_int($file['error'] ?? null) || $file['error'] !== UPLOAD_ERR_OK ||
         !is_string($file['tmp_name'] ?? null) || !is_uploaded_file($file['tmp_name']) ||
@@ -130,7 +142,7 @@ function catalogUpload(): ?string {
 
 function catalogRemoveUnusedImage(string $image): void {
     if (!preg_match('~^/media/([a-f0-9]{32}\.(?:jpg|png|webp))$~',$image,$match)) return;
-    $query = catalogDb()->prepare('SELECT COUNT(*) FROM products WHERE image=?');
+    $query = catalogDb()->prepare('SELECT COUNT(*) FROM (SELECT image FROM products UNION ALL SELECT image FROM product_photos) WHERE image=?');
     $query->execute([$image]);
     if ((int)$query->fetchColumn() === 0) @unlink(catalogImageDir().'/'.$match[1]);
 }
@@ -142,7 +154,7 @@ function catalogHandle(string $path): never {
         emailJson(200,['products'=>array_map(fn($row)=>catalogRow($row,false),$rows)]);
     }
     if (preg_match('~^/media/([a-f0-9]{32}\.(jpg|png|webp))$~',$path,$match) && $method === 'GET') {
-        $query = catalogDb()->prepare('SELECT MAX(published) FROM products WHERE image=?'); $query->execute([$path]);
+        $query = catalogDb()->prepare('SELECT MAX(published) FROM (SELECT image,published FROM products UNION ALL SELECT p.image,t.published FROM product_photos p JOIN products t ON t.id=p.product_id) WHERE image=?'); $query->execute([$path]);
         $published = $query->fetchColumn();
         if ($published === null || $published === false || (!(bool)$published && !catalogIsAdmin(sessionGet(readCookie(SESSION_COOKIE))))) {
             http_response_code(404); exit;
@@ -180,7 +192,29 @@ function catalogHandle(string $path): never {
         if (!$old) emailJson(404,['error'=>'Товар не найден.']);
         if (!is_string($version) || (string)$old['version'] !== $version) emailJson(409,['error'=>'Товар уже изменён. Откройте его заново и повторите правку.']);
     }
+    $existing = $old ? catalogPhotos((int)$id) : [];
+    $remove = $_POST['dropPhotos'] ?? [];
+    $count = $_POST['extraCount'] ?? '0';
+    if (!is_array($remove) || !is_string($count) || !preg_match('/^[0-6]$/D',$count))
+        emailJson(422,['error'=>'Проверьте список фото.']);
+    foreach ($remove as $url) {
+        if (!is_string($url) || !in_array($url,$existing,true))
+            emailJson(422,['error'=>'Обновите карточку товара.']);
+    }
+    $gallery = array_values(array_diff($existing,$remove));
+    if (count($gallery)+(int)$count>6) emailJson(422,['error'=>'До шести дополнительных фото.']);
+    // A later file can fail validation after earlier ones have been written.
+    $staged = [];
+    register_shutdown_function(static function() use (&$staged) {
+        foreach ($staged as $path) catalogRemoveUnusedImage($path);
+    });
     $photo = catalogUpload();
+    if ($photo) $staged[] = $photo;
+    for ($i=0; $i<(int)$count; $i++) {
+        $extra = catalogUpload('extra'.$i);
+        if (!$extra) emailJson(422,['error'=>'Фото не получено. Проверьте лимиты загрузки.']);
+        $gallery[] = $staged[] = $extra;
+    }
     $image = $photo ?? (($_POST['removePhoto'] ?? '') === '1' ? '/assets/catalog-placeholder.svg' : ($old['image'] ?? '/assets/catalog-placeholder.svg'));
     try {
         $db->beginTransaction();
@@ -188,17 +222,22 @@ function catalogHandle(string $path): never {
         if ($old) {
             $save = $db->prepare('UPDATE products SET name=?,description=?,price_cents=?,category=?,published=?,image=?,updated_at=?,version=version+1 WHERE id=? AND version=?');
             $save->execute([...$values,$id,$version]);
-            if ($save->rowCount() !== 1) { $db->rollBack(); if ($photo) catalogRemoveUnusedImage($photo); emailJson(409,['error'=>'Товар уже изменён. Откройте его заново.']); }
+            if ($save->rowCount() !== 1) { $db->rollBack();  emailJson(409,['error'=>'Товар уже изменён. Откройте его заново.']); }
         } else {
             $save = $db->prepare('INSERT INTO products(name,description,price_cents,category,published,image,updated_at) VALUES(?,?,?,?,?,?,?)');
             $save->execute($values); $id = $db->lastInsertId();
         }
+        $db->prepare('DELETE FROM product_photos WHERE product_id=?')->execute([$id]);
+        $insert = $db->prepare('INSERT INTO product_photos(product_id,position,image) VALUES(?,?,?)');
+        foreach ($gallery as $index=>$url) $insert->execute([$id,$index,$url]);
         $db->commit();
+        $staged = [];
     } catch (Throwable $error) {
         if ($db->inTransaction()) $db->rollBack();
-        if ($photo) catalogRemoveUnusedImage($photo);
+
         throw $error;
     }
+    foreach ($remove as $url) catalogRemoveUnusedImage($url);
     if ($old && $old['image'] !== $image) catalogRemoveUnusedImage($old['image']);
     $find = $db->prepare('SELECT * FROM products WHERE id=?'); $find->execute([$id]);
     emailJson($old ? 200 : 201,['product'=>catalogRow($find->fetch(PDO::FETCH_ASSOC),true)]);
