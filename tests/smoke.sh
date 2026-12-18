@@ -1,149 +1,124 @@
 #!/usr/bin/env bash
-# End-to-end checks of a running stack through Caddy (HTTPS) -> Apache -> PHP.
-# Changes data: registers an account, grants admin, adds a product. Never run
-# against production.
+# Smoke tests against a running site.
 #
-# Env:
-#   SITE_HOST   www host           (default www.topiary-sad.ru)
-#   APEX_HOST   apex host          (default topiary-sad.ru)
-#   CONNECT_IP  where Caddy listens (default 127.0.0.1)
-#   HTTPS_PORT / HTTP_PORT         (default 443 / 80)
-#   CA_FILE     CA that signed the test certificate (required)
-#   APP_EXEC    command prefix to run inside the app container
-#   MAIL_API    Mailpit base URL to check the callback mail (optional)
-set -euo pipefail
+#   tests/smoke.sh <base-url> [--expect-version <rev7>] [--redirect-from <url>] [--full]
+#
+# Default checks are read-only and safe for production.
+# --full also registers an account, grants admin and creates a product. Use it only
+# against a throwaway instance (CI). It needs SMOKE_AUTH_DB_PATH and SMOKE_SITE_DIR
+# to run bin/set-admin.php against the same database as the web server.
+set -uo pipefail
 
-SITE_HOST=${SITE_HOST:-www.topiary-sad.ru}
-APEX_HOST=${APEX_HOST:-topiary-sad.ru}
-CONNECT_IP=${CONNECT_IP:-127.0.0.1}
-HTTPS_PORT=${HTTPS_PORT:-443}
-HTTP_PORT=${HTTP_PORT:-80}
-CA_FILE=${CA_FILE:?CA_FILE is required}
-APP_EXEC=${APP_EXEC:?APP_EXEC is required}
-ORIGIN="https://$SITE_HOST"
-[[ $HTTPS_PORT == 443 ]] || ORIGIN="$ORIGIN:$HTTPS_PORT"
-
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-jar="$work/cookies"
-pass=0
-
-ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
-die() { printf 'FAIL %s\n' "$1" >&2; [[ -f $work/body ]] && head -c 600 "$work/body" >&2 && echo >&2; exit 1; }
-
-# req <method> <url> [curl args...] -> sets $status, body in $work/body, headers in $work/headers
-req() {
-	local method=$1 url=$2
-	shift 2
-	status=$(curl -sS --noproxy '*' -o "$work/body" -D "$work/headers" -w '%{http_code}' -X "$method" \
-		--cacert "$CA_FILE" \
-		--resolve "$SITE_HOST:$HTTPS_PORT:$CONNECT_IP" --resolve "$APEX_HOST:$HTTPS_PORT:$CONNECT_IP" \
-		--resolve "$SITE_HOST:$HTTP_PORT:$CONNECT_IP" \
-		-b "$jar" -c "$jar" "$@" "$url")
-}
-header() { grep -i "^$1:" "$work/headers" | head -n1 | cut -d' ' -f2- | tr -d '\r'; }
-body_has() { grep -q -- "$1" "$work/body"; }
-json() { jq -cr "$1" "$work/body"; }
-
-# --- static site and TLS
-req GET "$ORIGIN/"
-[[ $status == 200 ]] || die "home page ($status)"
-body_has '<html' || die "home page is not HTML"
-[[ $(header strict-transport-security) == max-age=* ]] || die "HSTS header"
-[[ -z $(header server) ]] || die "Server header must be hidden"
-ok "home page over HTTPS, HSTS, no Server header"
-
-req GET "$ORIGIN/image/logo.svg.jpeg"
-[[ $status == 200 && $(header content-type) == image/jpeg ]] || die "site images missing in the image ($status)"
-req GET "$ORIGIN/thumbs/1.webp"
-[[ $status == 200 ]] || die "gallery thumbnails ($status)"
-ok "logo and gallery files are served"
-
-req GET "http://$SITE_HOST:$HTTP_PORT/"
-[[ $status == 308 && $(header location) == https://* ]] || die "http -> https redirect ($status)"
-ok "http redirects to https"
-
-req GET "https://$APEX_HOST:$HTTPS_PORT/catalog-test"
-[[ $status == 307 && $(header location) == "https://www.topiary-sad.ru/catalog-test" ]] || die "apex -> www ($status $(header location))"
-ok "apex redirects to www (.htaccess)"
-
-# --- private files stay private
-for path in /bin/set-admin.php /email-auth.php /catalog.php /.htaccess; do
-	req GET "$ORIGIN$path"
-	[[ $status == 403 ]] || die "$path must be forbidden ($status)"
+base=${1:?usage: smoke.sh <base-url> [--expect-version rev] [--redirect-from url] [--full]}; shift
+base=${base%/}
+expect_version='' redirect_from='' full=0
+while (($#)); do
+  case $1 in
+    --expect-version) expect_version=$2; shift 2;;
+    --redirect-from) redirect_from=$2; shift 2;;
+    --full) full=1; shift;;
+    *) echo "unknown option $1" >&2; exit 2;;
+  esac
 done
-ok "bin/, service PHP files and dotfiles are forbidden"
 
-# --- calculator from the release checklist: 50 x 50 x 50 cm = 10 000 RUB
-req GET "$ORIGIN/calculate.php?height=50&width=50&depth=50"
-[[ $status == 200 && $(json .price) == 10000 ]] || die "calculator ($status)"
-ok "calculator 50x50x50 = 10000"
+failures=0
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+jar=$tmp/cookies
+ok()   { echo "ok    $*"; }
+fail() { echo "FAIL  $*"; failures=$((failures + 1)); }
 
-# --- accounts
-req GET "$ORIGIN/api/auth/session"
-[[ $status == 200 && $(json .providers) == '["email","vk"]' ]] || die "session endpoint ($status)"
-ok "auth session endpoint, account storage available"
+# fetch <path> [curl args...] -> body in $tmp/body, status in $code, content type in $ctype
+fetch() {
+  local path=$1; shift
+  local out
+  out=$(curl -sS --max-time 20 -o "$tmp/body" -w '%{http_code} %{content_type}' "$@" "$base$path" 2>"$tmp/err") || out="000 -"
+  code=${out%% *}; ctype=${out#* }
+}
+is_code() { # <want> <label>: check $code from the last fetch
+  if [[ $code == "$1" ]]; then ok "$2 -> $code"; else fail "$2 -> $code, expected $1: $(head -c 200 "$tmp/body")"; fi
+}
+expect_status() { # <path> <status> [curl args]
+  local path=$1 want=$2; shift 2
+  fetch "$path" "$@"
+  if [[ $code == "$want" ]]; then ok "$path -> $code"; else fail "$path -> $code, expected $want $(head -c 200 "$tmp/err" 2>/dev/null)"; fi
+}
+expect_json() { # <path> <jq-filter that must be true> [curl args]
+  local path=$1 filter=$2; shift 2
+  fetch "$path" "$@"
+  if [[ $code == 200 && $ctype == application/json* ]] && jq -e "$filter" "$tmp/body" >/dev/null 2>&1; then
+    ok "$path -> $filter"
+  else
+    fail "$path -> $code $ctype, expected JSON with $filter: $(head -c 300 "$tmp/body")"
+  fi
+}
 
-email="smoke-$(date +%s)@example.com"
-password="smoke-password-$RANDOM-long"
-req POST "$ORIGIN/api/auth/register" -H "Origin: $ORIGIN" -H 'Content-Type: application/json' \
-	--data "{\"email\":\"$email\",\"password\":\"$password\",\"confirmPassword\":\"$password\"}"
-[[ $status == 201 ]] || die "register ($status)"
-grep -qi 'set-cookie: __Host-topiary_session=.*Secure' "$work/headers" || die "session cookie must be __Host- and Secure"
-ok "register by e-mail, __Host- Secure cookie"
+# Wait up to ~30 s for the site to answer (fresh deploy, PHP warm-up).
+for _ in $(seq 1 15); do fetch /; [[ $code == 200 ]] && break; sleep 2; done
 
-req POST "$ORIGIN/api/auth/register" -H "Origin: https://evil.example" -H 'Content-Type: application/json' \
-	--data '{"email":"x@example.com","password":"aaaaaaaaaaaaaaaa","confirmPassword":"aaaaaaaaaaaaaaaa"}'
-[[ $status == 403 ]] || die "foreign Origin must be rejected ($status)"
-ok "foreign Origin rejected"
+echo "# public pages and APIs"
+expect_status / 200
+if [[ -n $expect_version ]]; then
+  if grep -q "?v=$expect_version\"" "$tmp/body"; then ok "index.html serves revision $expect_version"
+  else fail "index.html does not reference ?v=$expect_version (old version or cache in front of the site)"; fi
+fi
+expect_status /admin 200
+expect_status /style.css 200
+expect_json /api/auth/session '.authenticated == false and (.providers | index("vk") != null)'
+expect_json /api/catalog '.products | type == "array"'
+expect_json '/calculate.php?height=50&width=50&depth=50' '.price == 10000'
+expect_status '/calculate.php?height=0&width=50&depth=50' 422
+expect_json /callback-request.php '.question | test("^[0-9]+ \\+ [0-9]+ = \\?$")'
 
-req GET "$ORIGIN/api/admin/products"
-[[ $status == 403 ]] || die "non-admin must not manage products ($status)"
-ok "ordinary user has no admin access"
+echo "# private files must stay closed"
+for p in /bin/set-admin.php /catalog.php /email-auth.php /.htaccess /tests/ /vk-id/server.mjs; do
+  fetch "$p"
+  if [[ $code == 403 || $code == 404 ]]; then ok "$p -> $code"; else fail "$p -> $code, expected 403/404"; fi
+done
+fetch /.git/HEAD
+if [[ $code == 200 ]]; then fail "/.git/HEAD is public"; else ok "/.git/HEAD -> $code"; fi
 
-$APP_EXEC php bin/set-admin.php grant email "$email" | grep -q 'Role updated' || die "set-admin CLI"
-req GET "$ORIGIN/api/admin/session"
-[[ $status == 200 ]] || die "admin session ($status)"
-csrf=$(json .csrfToken)
-ok "admin granted via bin/set-admin.php"
-
-# 1x1 PNG
-printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' | base64 -d > "$work/photo.png"
-req POST "$ORIGIN/api/admin/products" -H "Origin: $ORIGIN" -H "X-CSRF-Token: $csrf" \
-	-F 'name=Smoke product' -F 'desc=created by smoke test' -F 'price=1234.50' -F 'category=Тест' \
-	-F 'published=1' -F 'id=' -F 'version=' -F "photo=@$work/photo.png;type=image/png"
-[[ $status == 201 ]] || die "create product ($status)"
-media=$(json .product.img)
-[[ $media == /media/* ]] || die "uploaded photo path ($media)"
-ok "product with photo created"
-
-rm -f "$jar"
-req GET "$ORIGIN$media"
-[[ $status == 200 && $(header content-type) == image/png ]] || die "public photo ($status)"
-req GET "$ORIGIN/api/catalog"
-body_has 'Smoke product' || die "product in public catalog"
-ok "anonymous visitor sees product and photo"
-
-# --- callback form: HTTPS detection behind the proxy + mail
-req GET "$ORIGIN/callback-request.php"
-[[ $status == 200 ]] || die "callback challenge ($status)"
-grep -qi 'set-cookie: topiary_callback=.*secure' "$work/headers" || die "callback cookie must be Secure (HTTPS seen by PHP)"
-question=$(json .question)
-[[ $question =~ ^([0-9]+)\ \+\ ([0-9]+) ]] || die "challenge format: $question"
-answer=$((BASH_REMATCH[1] + BASH_REMATCH[2]))
-phone="+7 900 $((RANDOM % 900 + 100))-00-00"
-req POST "$ORIGIN/callback-request.php" -H 'Content-Type: application/json' \
-	--data "{\"name\":\"Smoke\",\"phone\":\"$phone\",\"message\":\"test\",\"order\":\"\",\"answer\":\"$answer\"}"
-if [[ -n ${MAIL_API:-} ]]; then
-	[[ $status == 200 ]] || die "callback form ($status)"
-	sleep 1
-	id=$(curl -fsS --noproxy '*' "$MAIL_API/api/v1/messages" | jq -r '.messages[0].ID // empty')
-	[[ -n $id ]] || die "no mail in Mailpit"
-	curl -fsS --noproxy '*' "$MAIL_API/api/v1/message/$id" | grep -qF "${phone}" || die "mail does not contain the phone"
-	ok "callback form sends mail through msmtp, Secure cookie"
-else
-	[[ $status == 200 || $status == 503 ]] || die "callback form ($status)"
-	ok "callback form answers ($status, mail not checked), Secure cookie"
+if [[ -n $redirect_from ]]; then
+  echo "# canonical host"
+  out=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' "${redirect_from%/}/catalog-check?x=1" 2>&1) || out="000 -"
+  if [[ $out == "307 $base/catalog-check?x=1" ]]; then ok "$redirect_from redirects to $base"
+  else fail "$redirect_from -> $out, expected 307 to $base"; fi
 fi
 
-printf '\nsmoke: %d checks passed\n' "$pass"
+if ((full)); then
+  echo "# full scenario (throwaway instance only)"
+  : "${SMOKE_AUTH_DB_PATH:?--full needs SMOKE_AUTH_DB_PATH}" "${SMOKE_SITE_DIR:?--full needs SMOKE_SITE_DIR}"
+  email="smoke-$RANDOM@example.test" password="smoke-password-$RANDOM-long"
+  json=(-H 'Content-Type: application/json' -H "Origin: $base")
+  fetch /api/auth/register -c "$jar" "${json[@]}" \
+    --data "{\"email\":\"$email\",\"password\":\"$password\",\"confirmPassword\":\"$password\"}"
+  is_code 201 "register"
+  fetch /api/auth/register -H 'Content-Type: application/json' -H 'Origin: https://evil.example' \
+    --data "{\"email\":\"x$email\",\"password\":\"$password\",\"confirmPassword\":\"$password\"}"
+  is_code 403 "register from a foreign origin"
+  expect_status /api/admin/session 403 -b "$jar"
+
+  if AUTH_DB_PATH=$SMOKE_AUTH_DB_PATH php "$SMOKE_SITE_DIR/bin/set-admin.php" grant email "$email" >/dev/null; then
+    ok "set-admin grant"
+  else fail "set-admin grant"; fi
+  expect_json /api/admin/session '.admin == true and (.csrfToken | length == 64)' -b "$jar"
+  csrf=$(jq -r .csrfToken "$tmp/body" 2>/dev/null)
+
+  form=(-F name=Smoke -F desc=test -F category=Test -F price=1500 -F published=1 -F extraCount=0
+        -F "photo=@$SMOKE_SITE_DIR/thumbs/2.webp;type=image/webp")
+  fetch /api/admin/products -b "$jar" -H "Origin: $base" "${form[@]}"
+  is_code 403 "product without CSRF token"
+  fetch /api/admin/products -b "$jar" -H "Origin: $base" -H "X-CSRF-Token: $csrf" "${form[@]}"
+  if [[ $code == 201 ]] && img=$(jq -er '.product.img | select(startswith("/media/"))' "$tmp/body"); then
+    ok "product with photo -> 201"
+    expect_status "$img" 200
+  else fail "create product -> $code $(head -c 300 "$tmp/body")"; fi
+  expect_json /api/catalog 'any(.products[]; .name == "Smoke")'
+
+  fetch /api/auth/logout -b "$jar" -c "$jar" "${json[@]}" --data '{}'
+  is_code 200 "logout"
+  expect_status /api/admin/session 401 -b "$jar"
+fi
+
+echo
+if ((failures)); then echo "$failures check(s) failed"; exit 1; fi
+echo "all checks passed"

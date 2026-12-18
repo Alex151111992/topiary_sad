@@ -1,21 +1,14 @@
-# садовые топиарии
-садовые топиарии
+# Сад топиариев — topiary-sad.ru
 
-## Инфраструктура
+| Папка | Что внутри |
+|---|---|
+| `site/` | Сайт: HTML/JS, PHP (вход по почте и VK ID, каталог, заявки), `.htaccess` |
+| `vk-id/` | Прототип входа VK ID на Node.js с тестами (`node --test server.test.mjs`) |
+| `deploy/` | Сборка архива и деплой на хостинг по SSH |
+| `tests/smoke.sh` | Smoke-тесты: короткие для продакшена, `--full` для CI |
+| `tools/dev-router.php` | Правила `.htaccess` для локального `php -S` |
+| `.github/workflows/` | `pipeline` (проверки, сборка, деплой), `deploy` (вызывается из pipeline), `rollback` |
 
-Сайт работает в контейнерах на одном VPS: Caddy (веб-сервер и TLS), Node.js API,
-воркер очереди BullMQ, PostgreSQL, Redis и HashiCorp Vault для секретов. Деплой идёт через GitHub Actions.
+Требования к хостингу: PHP 8.2+, pdo_sqlite, fileinfo, GD с WebP, Apache с mod_rewrite и `.htaccess`, `mail()`, исходящий HTTPS до id.vk.ru.
 
-- [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) — схема и решения
-- [docs/DEPLOY.md](docs/DEPLOY.md) — установка на сервер и эксплуатация
-- [docs/SECRETS.md](docs/SECRETS.md) — секреты, Vault, ротация
-- [docs/CI-CD.md](docs/CI-CD.md) — пайплайн: линтинг, тесты, SCA, деплой
-- [docs/LEGACY.md](docs/LEGACY.md) — устаревшие файлы и замечания
-
-Локальная разработка API:
-
-```bash
-cd app
-npm ci
-npm run lint && npm test
-```
+Деплой, настройка GitHub, откат и локальный запуск: [DEPLOY.md](DEPLOY.md).

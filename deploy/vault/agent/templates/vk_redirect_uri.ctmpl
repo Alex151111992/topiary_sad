@@ -1,1 +1,0 @@
-{{- with secret "topiary/data/vk" -}}{{ .Data.data.redirect_uri }}{{- end -}}
