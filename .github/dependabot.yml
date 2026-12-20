@@ -1,0 +1,19 @@
+version: 2
+updates:
+  # SHA-pinned GitHub Actions.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Dev tooling (linters). Security updates arrive as separate PRs regardless of the schedule.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      linters:
+        patterns: ["*"]

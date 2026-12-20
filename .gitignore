@@ -1,0 +1,13 @@
+dist/
+node_modules/
+.env
+*.sqlite
+*.sqlite-*
+*.log
+.vscode/sftp.json
+.DS_Store
+coverage/
+sarif/
+sbom.cdx.json
+.phpunit.result.cache
+.phpunit.cache/

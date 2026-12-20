@@ -5,12 +5,14 @@
 #   remote-deploy.sh deploy   <artifact.tar.gz> [htaccess-env.conf]   back up, then publish
 #   remote-deploy.sh rollback                                         undo the last deploy (files only)
 #   remote-deploy.sh status
+#   remote-deploy.sh backup-db                                        copy of the database (for cron)
 #
 # Environment:
 #   DOCROOT       absolute path of the site root (where index.html lives)       required
 #   DEPLOY_HOME   absolute path outside DOCROOT for releases/backups/state      required
 #   AUTH_DB_PATH  absolute path of accounts.sqlite, backed up before deploy      optional
-#   KEEP_RELEASES / KEEP_BACKUPS   retention, default 5 / 10
+#   PHP_BIN       PHP CLI for the database copy when sqlite3 is missing, default php
+#   KEEP_RELEASES / KEEP_BACKUPS / KEEP_DB_BACKUPS   retention, default 5 / 10 / 14
 #
 # Policy:
 #   * Only files listed in the artifact MANIFEST are managed. Files the pipeline never
@@ -34,6 +36,7 @@ case "$DEPLOY_HOME/" in "$DOCROOT/"*) die "DEPLOY_HOME must be outside DOCROOT (
 case "$DOCROOT/" in "$DEPLOY_HOME/"*) die "DOCROOT must not be inside DEPLOY_HOME";; esac
 KEEP_RELEASES=${KEEP_RELEASES:-5}
 KEEP_BACKUPS=${KEEP_BACKUPS:-10}
+KEEP_DB_BACKUPS=${KEEP_DB_BACKUPS:-14}
 STATE=$DEPLOY_HOME/state
 
 lock() {
@@ -121,6 +124,18 @@ guard_htaccess() { # <release>: refuse to silently drop server settings kept in 
   return 1
 }
 
+copy_db() { # <dest>: consistent online copy of the SQLite database
+  local dest=$1
+  if command -v sqlite3 >/dev/null; then
+    sqlite3 "$AUTH_DB_PATH" ".backup '$dest'"
+  else
+    # shellcheck disable=SC2016  # PHP code, not shell
+    "${PHP_BIN:-php}" -r '$db=new PDO("sqlite:".$argv[1]); $db->exec("PRAGMA busy_timeout=5000"); $db->exec("VACUUM INTO ".$db->quote($argv[2]));' \
+      "$AUTH_DB_PATH" "$dest"
+  fi
+  chmod 600 "$dest"
+}
+
 backup() { # <release> -> prints backup dir
   local rel=$1 b list f
   b=$DEPLOY_HOME/backups/$(basename "$rel")
@@ -138,14 +153,7 @@ backup() { # <release> -> prints backup dir
   state_get current.BACKUP > "$b/prev.BACKUP"
 
   if [[ -n ${AUTH_DB_PATH:-} && -f $AUTH_DB_PATH ]]; then
-    if command -v sqlite3 >/dev/null; then
-      sqlite3 "$AUTH_DB_PATH" ".backup '$b/accounts.sqlite'"
-    else
-      # shellcheck disable=SC2016  # PHP code, not shell
-      ${PHP_BIN:-php} -r '$db=new PDO("sqlite:".$argv[1]); $db->exec("PRAGMA busy_timeout=5000"); $db->exec("VACUUM INTO ".$db->quote($argv[2]));' \
-        "$AUTH_DB_PATH" "$b/accounts.sqlite"
-    fi
-    chmod 600 "$b/accounts.sqlite"
+    copy_db "$b/accounts.sqlite"
   elif [[ -n ${AUTH_DB_PATH:-} ]]; then
     echo "note: $AUTH_DB_PATH does not exist yet, no DB backup" >&2
   fi
@@ -212,6 +220,8 @@ case $cmd in
     cp "$rel/REVISION" "$STATE/current.REVISION"
     echo "$b" > "$STATE/current.BACKUP"
     printf '%s deploy %s backup=%s\n' "$(date -u +%FT%TZ)" "$(cat "$rel/REVISION")" "$b" >> "$STATE/history.log"
+    # Stable copy of this script for cron jobs (backup-db).
+    mkdir -p "$DEPLOY_HOME/bin"; cp "$0" "$DEPLOY_HOME/bin/remote-deploy.sh"; chmod 700 "$DEPLOY_HOME/bin/remote-deploy.sh"
     prune "$DEPLOY_HOME/releases" "$KEEP_RELEASES"
     prune "$DEPLOY_HOME/backups" "$KEEP_BACKUPS"
     log "deployed  $(cat "$rel/REVISION")"
@@ -232,10 +242,19 @@ case $cmd in
       log "database NOT restored. Pre-deploy copy: $b/accounts.sqlite (restore by hand only if needed, new orders/accounts would be lost)"
     fi
     ;;
+  backup-db)
+    [[ -n ${AUTH_DB_PATH:-} && -f $AUTH_DB_PATH ]] || die "AUTH_DB_PATH is not set or the database does not exist"
+    mkdir -p "$DEPLOY_HOME/db-backups"; chmod 700 "$DEPLOY_HOME/db-backups"
+    dest=$DEPLOY_HOME/db-backups/accounts-$(date -u +%Y%m%dT%H%M%SZ).sqlite
+    copy_db "$dest"
+    find "$DEPLOY_HOME/db-backups" -maxdepth 1 -name 'accounts-*.sqlite' -printf '%f\n' | LC_ALL=C sort -r |
+      tail -n +"$((KEEP_DB_BACKUPS + 1))" | while IFS= read -r old; do rm -f -- "$DEPLOY_HOME/db-backups/$old"; done
+    log "database copied to $dest"
+    ;;
   status)
     log "current revision: $(state_get current.REVISION)"
     log "last backup:      $(state_get current.BACKUP)"
     if [[ -f $STATE/history.log ]]; then tail -n 10 "$STATE/history.log"; fi
     ;;
-  *) die "usage: $0 plan|deploy <artifact> [env.conf] | rollback | status";;
+  *) die "usage: $0 plan|deploy <artifact> [env.conf] | rollback | status | backup-db";;
 esac

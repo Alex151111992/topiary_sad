@@ -1,0 +1,14 @@
+{
+  "extends": ["html-validate:standard"],
+  "rules": {
+    "void-style": "off",
+    "no-inline-style": "off",
+    "no-trailing-whitespace": "warn",
+    "no-implicit-button-type": "warn",
+    "dialog-name": "warn",
+    "aria-label-misuse": "warn",
+    "empty-heading": "warn",
+    "element-required-attributes": "warn",
+    "attribute-allowed-values": "warn"
+  }
+}

@@ -4,6 +4,8 @@
 #   tests/smoke.sh <base-url> [--expect-version <rev7>] [--redirect-from <url>] [--full]
 #
 # Default checks are read-only and safe for production.
+# SMOKE_BASIC_AUTH=user:password is sent with every request (staging behind HTTP auth).
+#
 # --full also registers an account, grants admin and creates a product. Use it only
 # against a throwaway instance (CI). It needs SMOKE_AUTH_DB_PATH and SMOKE_SITE_DIR
 # to run bin/set-admin.php against the same database as the web server.
@@ -22,6 +24,8 @@ while (($#)); do
 done
 
 failures=0
+auth=()
+if [[ -n ${SMOKE_BASIC_AUTH:-} ]]; then auth=(--user "$SMOKE_BASIC_AUTH"); fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 jar=$tmp/cookies
 ok()   { echo "ok    $*"; }
@@ -31,7 +35,7 @@ fail() { echo "FAIL  $*"; failures=$((failures + 1)); }
 fetch() {
   local path=$1; shift
   local out
-  out=$(curl -sS --max-time 20 -o "$tmp/body" -w '%{http_code} %{content_type}' "$@" "$base$path" 2>"$tmp/err") || out="000 -"
+  out=$(curl -sS --max-time 20 "${auth[@]}" -o "$tmp/body" -w '%{http_code} %{content_type}' "$@" "$base$path" 2>"$tmp/err") || out="000 -"
   code=${out%% *}; ctype=${out#* }
 }
 is_code() { # <want> <label>: check $code from the last fetch
@@ -113,6 +117,39 @@ if ((full)); then
     expect_status "$img" 200
   else fail "create product -> $code $(head -c 300 "$tmp/body")"; fi
   expect_json /api/catalog 'any(.products[]; .name == "Smoke")'
+
+  if [[ -n ${SMOKE_MAIL_LOG:-} ]]; then
+    echo "# callback form (mail captured to $SMOKE_MAIL_LOG)"
+    cjar=$tmp/callback-cookies
+    cb=(-b "$cjar" -c "$cjar" -H 'Content-Type: application/json')
+    solve() { # GET a fresh question, print its answer
+      fetch /callback-request.php -b "$cjar" -c "$cjar"
+      jq -r '.question' "$tmp/body" | awk '{print $1 + $3}'
+    }
+    : > "$SMOKE_MAIL_LOG"
+    answer=$(solve)
+    fetch /callback-request.php "${cb[@]}" --data \
+      "{\"name\":\"Ivan\\r\\nBcc: evil@example.test\",\"phone\":\"+7 900 000-00-00\",\"message\":\"\",\"answer\":\"$answer\"}"
+    is_code 422 "header injection in name"
+    fetch /callback-request.php "${cb[@]}" --data \
+      '{"name":"Ivan","phone":"+7 900 000-00-00","message":"","answer":"wrong"}'
+    is_code 422 "wrong captcha answer"
+    sleep 3.2   # the form enforces a pause after a failed attempt
+    answer=$(solve)
+    fetch /callback-request.php "${cb[@]}" --data \
+      "{\"name\":\"Smoke Тест\",\"phone\":\"+7 900 111-22-33\",\"message\":\"Шар 50 см\",\"answer\":\"$answer\"}"
+    is_code 200 "callback request"
+    fetch /callback-request.php "${cb[@]}" --data \
+      '{"name":"Again","phone":"+7 900 111-22-33","message":"","answer":"1"}'
+    is_code 429 "second request within 30 s"
+    letters=$(grep -c '^Subject: ' "$SMOKE_MAIL_LOG" || true)
+    body=$(awk 'f; /^\r?$/ {f=1}' "$SMOKE_MAIL_LOG" | tr -d '\r\n' | base64 -d 2>/dev/null || true)
+    if [[ $letters == 1 && $body == *"Имя: Smoke Тест"* && $body == *"+7 900 111-22-33"* && $body != *evil* ]]; then
+      ok "exactly one letter with the client's data"
+    else
+      fail "mail log: $letters letter(s), body: ${body:0:200}"
+    fi
+  fi
 
   fetch /api/auth/logout -b "$jar" -c "$jar" "${json[@]}" --data '{}'
   is_code 200 "logout"

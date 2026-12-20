@@ -1,0 +1,52 @@
+name: rollback
+
+# Undoes the last deploy on the chosen environment (files only, the database is untouched).
+# To go back further, run it again, or revert the commit in git and let the pipeline deploy.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [production, staging]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      SSH_HOST: ${{ vars.SSH_HOST }}
+      SSH_PORT: ${{ vars.SSH_PORT }}
+      SSH_USER: ${{ vars.SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+      DOCROOT: ${{ vars.DOCROOT }}
+      DEPLOY_HOME: ${{ vars.DEPLOY_HOME }}
+      AUTH_DB_PATH: ${{ vars.AUTH_DB_PATH }}
+      PHP_BIN: ${{ vars.PHP_BIN }}
+      SMOKE_BASIC_AUTH: ${{ secrets.SITE_BASIC_AUTH }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare SSH
+        run: bash deploy/ci-ssh.sh setup
+      - name: Status before
+        run: bash deploy/ci-ssh.sh remote status
+      - name: Roll back
+        run: bash deploy/ci-ssh.sh remote rollback
+      - name: Smoke test
+        run: bash tests/smoke.sh "$SITE_URL"
+      - name: Clean up
+        if: always()
+        run: bash deploy/ci-ssh.sh cleanup

@@ -1,8 +1,10 @@
 <?php
+
 declare(strict_types=1);
 
 // Loaded by vk-auth.php. Accounts and sessions share the site's existing cookie.
-function emailJson(int $status, array $data): never {
+function emailJson(int $status, array $data): never
+{
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
@@ -12,31 +14,47 @@ function emailJson(int $status, array $data): never {
     exit;
 }
 
-function emailPrivateDir(): string {
+function emailPrivateDir(): string
+{
     $file = getenv('AUTH_DB_PATH');
     if (!$file) {
         $home = getenv('HOME');
-        if (!$home) throw new RuntimeException('Private data path is not configured');
+        if (!$home) {
+            throw new RuntimeException('Private data path is not configured');
+        }
         $file = $home . '/.local/share/topiary-sad-php/accounts.sqlite';
     }
-    if (!preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $file)) throw new RuntimeException('Absolute data path required');
+    if (!preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $file)) {
+        throw new RuntimeException('Absolute data path required');
+    }
     $parent = dirname($file);
-    if (!is_dir($parent) && !mkdir($parent, 0700, true) && !is_dir($parent)) throw new RuntimeException('Cannot create data directory');
+    if (!is_dir($parent) && !mkdir($parent, 0700, true) && !is_dir($parent)) {
+        throw new RuntimeException('Cannot create data directory');
+    }
     $realParent = realpath($parent);
-    if ($realParent === false) throw new RuntimeException('Invalid data directory');
+    if ($realParent === false) {
+        throw new RuntimeException('Invalid data directory');
+    }
     foreach ([__DIR__, $_SERVER['DOCUMENT_ROOT'] ?? __DIR__] as $public) {
         $public = realpath($public);
-        if ($public === false) continue;
+        if ($public === false) {
+            continue;
+        }
         $prefix = rtrim(str_replace('\\', '/', $public), '/') . '/';
         $candidate = rtrim(str_replace('\\', '/', $realParent), '/') . '/';
-        if (str_starts_with(strtolower($candidate), strtolower($prefix))) throw new RuntimeException('Data must be outside website sources');
+        if (str_starts_with(strtolower($candidate), strtolower($prefix))) {
+            throw new RuntimeException('Data must be outside website sources');
+        }
     }
     return $realParent . DIRECTORY_SEPARATOR . basename($file);
 }
 
-function emailDb(): PDO {
+function emailDb(): PDO
+{
     static $db = null;
-    if ($db instanceof PDO) return $db;
+    if ($db instanceof PDO) {
+        return $db;
+    }
     $file = emailPrivateDir();
     $db = new PDO('sqlite:' . $file, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
     @chmod($file, 0600);
@@ -49,11 +67,18 @@ function emailDb(): PDO {
     return $db;
 }
 
-function emailAvailable(): bool {
-    try { emailDb(); return true; } catch (Throwable $error) { return false; }
+function emailAvailable(): bool
+{
+    try {
+        emailDb();
+        return true;
+    } catch (Throwable $error) {
+        return false;
+    }
 }
 
-function emailTakeRate(string $key, int $limit): bool {
+function emailTakeRate(string $key, int $limit): bool
+{
     $db = emailDb();
     $key = hash('sha256', $key);
     $db->exec('BEGIN IMMEDIATE');
@@ -77,29 +102,43 @@ function emailTakeRate(string $key, int $limit): bool {
     }
 }
 
-function emailPasswordValid(mixed $password): bool {
-    if (!is_string($password) || strlen($password) > 512) return false;
+function emailPasswordValid(mixed $password): bool
+{
+    if (!is_string($password) || strlen($password) > 512) {
+        return false;
+    }
     $length = preg_match_all('/./us', $password);
     return $length !== false && $length >= 15 && $length <= 128;
 }
 
-function emailHandle(string $path): never {
+function emailHandle(string $path): never
+{
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
         header('Allow: POST');
         emailJson(405, ['error' => 'Используйте POST.']);
     }
     $fetchSite = $_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin';
-    if (($_SERVER['HTTP_ORIGIN'] ?? '') !== SITE_ORIGIN ||
+    if (
+        ($_SERVER['HTTP_ORIGIN'] ?? '') !== SITE_ORIGIN ||
         strtolower($_SERVER['HTTP_HOST'] ?? '') !== parse_url(SITE_ORIGIN, PHP_URL_HOST) . (parse_url(SITE_ORIGIN, PHP_URL_PORT) ? ':' . parse_url(SITE_ORIGIN, PHP_URL_PORT) : '') ||
-        !in_array($fetchSite, ['same-origin', 'none'], true)) {
+        !in_array($fetchSite, ['same-origin', 'none'], true)
+    ) {
         emailJson(403, ['error' => 'Обновите страницу и попробуйте снова.']);
     }
-    if (!preg_match('~^application/json(?:\s*;\s*charset=utf-8)?$~i', $_SERVER['CONTENT_TYPE'] ?? '')) emailJson(415, ['error' => 'Нужен JSON-запрос.']);
-    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 4096) emailJson(413, ['error' => 'Слишком большой запрос.']);
+    if (!preg_match('~^application/json(?:\s*;\s*charset=utf-8)?$~i', $_SERVER['CONTENT_TYPE'] ?? '')) {
+        emailJson(415, ['error' => 'Нужен JSON-запрос.']);
+    }
+    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 4096) {
+        emailJson(413, ['error' => 'Слишком большой запрос.']);
+    }
     $raw = file_get_contents('php://input', false, null, 0, 4097);
-    if ($raw === false || strlen($raw) > 4096) emailJson(413, ['error' => 'Слишком большой запрос.']);
+    if ($raw === false || strlen($raw) > 4096) {
+        emailJson(413, ['error' => 'Слишком большой запрос.']);
+    }
     $body = json_decode($raw);
-    if (!$body instanceof stdClass) emailJson(400, ['error' => 'Некорректные данные формы.']);
+    if (!$body instanceof stdClass) {
+        emailJson(400, ['error' => 'Некорректные данные формы.']);
+    }
     if ($path === '/api/auth/logout') {
         sessionDelete(readCookie(SESSION_COOKIE));
         writeCookie(SESSION_COOKIE, '', 0);
@@ -118,7 +157,9 @@ function emailHandle(string $path): never {
         emailJson(429, ['error' => 'Слишком много попыток. Попробуйте через 15 минут.']);
     }
     $register = $path === '/api/auth/register';
-    if ($register && $body->password !== ($body->confirmPassword ?? null)) emailJson(400, ['error' => 'Пароли не совпадают.']);
+    if ($register && $body->password !== ($body->confirmPassword ?? null)) {
+        emailJson(400, ['error' => 'Пароли не совпадают.']);
+    }
     $db = emailDb();
     if ($register) {
         $id = bin2hex(random_bytes(16));
@@ -126,14 +167,18 @@ function emailHandle(string $path): never {
         $hash = hash_pbkdf2('sha256', $body->password, $salt, 600000, 64);
         $insert = $db->prepare('INSERT INTO email_accounts(id, email, salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING');
         $insert->execute([$id, $email, $salt, $hash, time()]);
-        if ($insert->rowCount() !== 1) emailJson(409, ['error' => 'Не удалось зарегистрировать эту почту. Попробуйте войти.']);
+        if ($insert->rowCount() !== 1) {
+            emailJson(409, ['error' => 'Не удалось зарегистрировать эту почту. Попробуйте войти.']);
+        }
     } else {
         $find = $db->prepare('SELECT id, email, salt, password_hash FROM email_accounts WHERE email = ?');
         $find->execute([$email]);
         $account = $find->fetch(PDO::FETCH_ASSOC);
         $hash = hash_pbkdf2('sha256', $body->password, $account['salt'] ?? str_repeat('0', 32), 600000, 64);
         $matches = hash_equals($account['password_hash'] ?? str_repeat('0', 64), $hash);
-        if (!$account || !$matches) emailJson(401, ['error' => 'Неверная почта или пароль.']);
+        if (!$account || !$matches) {
+            emailJson(401, ['error' => 'Неверная почта или пароль.']);
+        }
         $id = $account['id'];
     }
     sessionDelete(readCookie(SESSION_COOKIE));

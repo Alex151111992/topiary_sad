@@ -1,0 +1,94 @@
+name: deploy
+
+# Called by pipeline.yml. Settings live in the GitHub Environment named by `environment`.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.environment }}${{ inputs.dry_run && ' (plan only)' || '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ vars.SITE_URL }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      SSH_HOST: ${{ vars.SSH_HOST }}
+      SSH_PORT: ${{ vars.SSH_PORT }}
+      SSH_USER: ${{ vars.SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+      DOCROOT: ${{ vars.DOCROOT }}
+      DEPLOY_HOME: ${{ vars.DEPLOY_HOME }}
+      AUTH_DB_PATH: ${{ vars.AUTH_DB_PATH }}
+      PHP_BIN: ${{ vars.PHP_BIN }}
+      SMOKE_BASIC_AUTH: ${{ secrets.SITE_BASIC_AUTH }}
+      SITE_URL: ${{ vars.SITE_URL }}
+      REDIRECT_FROM: ${{ vars.REDIRECT_FROM }}
+      MANAGE_PHP_ENV: ${{ vars.MANAGE_PHP_ENV }}
+      SITE_ORIGIN: ${{ vars.SITE_ORIGIN }}
+      VK_CLIENT_ID: ${{ vars.VK_CLIENT_ID }}
+      VK_REDIRECT_URI: ${{ vars.VK_REDIRECT_URI }}
+      CALLBACK_MAIL_FROM: ${{ vars.CALLBACK_MAIL_FROM }}
+      CALLBACK_MAIL_TO: ${{ vars.CALLBACK_MAIL_TO }}
+      PHP_VALUES: ${{ vars.PHP_VALUES }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-${{ github.sha }}
+          path: dist
+
+      - name: Prepare SSH
+        run: bash deploy/ci-ssh.sh setup
+
+      - name: Upload artifact
+        run: bash deploy/ci-ssh.sh upload dist/topiary-site-*.tar.gz
+
+      - name: PHP on the hosting
+        run: |
+          version=$(bash deploy/ci-ssh.sh remote php-version)
+          echo "PHP CLI on the hosting: $version (PHP_BIN=${PHP_BIN:-php})"
+          bash tools/php-eol-check.sh "$version" --warn-only
+
+      - name: Plan
+        run: bash deploy/ci-ssh.sh remote plan
+
+      - name: Deploy
+        id: deploy
+        if: ${{ !inputs.dry_run }}
+        run: bash deploy/ci-ssh.sh remote deploy
+
+      - name: Smoke test
+        if: ${{ !inputs.dry_run }}
+        run: |
+          args=(--expect-version "${GITHUB_SHA:0:7}")
+          if [[ -n $REDIRECT_FROM ]]; then args+=(--redirect-from "$REDIRECT_FROM"); fi
+          bash tests/smoke.sh "$SITE_URL" "${args[@]}"
+
+      - name: Roll back after failed smoke test
+        if: ${{ failure() && steps.deploy.outcome == 'success' }}
+        run: |
+          echo "::error::Smoke test failed, restoring the previous files"
+          bash deploy/ci-ssh.sh remote rollback
+          bash tests/smoke.sh "$SITE_URL"
+
+      - name: Clean up
+        if: always()
+        run: bash deploy/ci-ssh.sh cleanup

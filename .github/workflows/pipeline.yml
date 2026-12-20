@@ -1,0 +1,329 @@
+name: pipeline
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  schedule:
+    # Nightly run on main: new CVEs and PHP end-of-life dates appear without any push.
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      dry_run:
+        description: Only show what would change on the server
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.event_name }}-${{ github.ref }}
+  # Superseded pushes to feature branches and PRs are cancelled; main always finishes.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          tools: phpcs:3
+          coverage: none
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install linters
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: PHP code style (PSR-12)
+        run: phpcs
+
+      - name: JavaScript (ESLint)
+        if: ${{ !cancelled() }}
+        run: npm run -s lint:js
+
+      - name: CSS (Stylelint)
+        if: ${{ !cancelled() }}
+        run: npm run -s lint:css
+
+      - name: HTML (html-validate)
+        if: ${{ !cancelled() }}
+        run: npm run -s lint:html
+
+      - name: Shell scripts (ShellCheck)
+        if: ${{ !cancelled() }}
+        run: shellcheck deploy/*.sh tests/*.sh tools/*.sh
+
+      - name: Workflows (actionlint)
+        if: ${{ !cancelled() }}
+        run: pipx run --spec actionlint-py==1.7.12.25 actionlint
+
+  test:
+    name: Test (PHP ${{ matrix.php }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 8.2 stays while the hosting runs it (end of life 2026-12-31); drop it after the upgrade.
+        php: ['8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: gd, pdo_sqlite, fileinfo
+          tools: phpunit:11
+          coverage: ${{ matrix.php == '8.4' && 'pcov' || 'none' }}
+
+      - name: PHP syntax
+        run: find site tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Unit tests
+        if: matrix.php != '8.4'
+        run: phpunit
+
+      - name: Unit tests with coverage
+        if: matrix.php == '8.4'
+        run: phpunit --coverage-text --coverage-clover coverage/clover.xml --log-junit coverage/junit.xml
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.php == '8.4' && !cancelled()
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.php == '8.4'
+        with:
+          node-version: '22'
+
+      - name: VK ID prototype tests
+        if: matrix.php == '8.4'
+        working-directory: vk-id
+        run: node --test server.test.mjs
+
+  security:
+    name: Security (SCA)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write   # SARIF upload, used only for public repositories
+    env:
+      PUBLIC_REPO: ${{ !github.event.repository.private }}
+      PROD_PHP_VERSION: ${{ vars.PROD_PHP_VERSION }}
+      ALLOW_EOL_PHP: ${{ vars.ALLOW_EOL_PHP }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # gitleaks scans the whole history
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      # Pinned versions, verified by the Go checksum database on install.
+      - name: Install OSV-Scanner and gitleaks
+        run: |
+          export GOBIN="$RUNNER_TEMP/bin"
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.0
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          echo "$GOBIN" >> "$GITHUB_PATH"
+
+      - name: Install dependencies (lockfile only)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Dependencies (OSV-Scanner)
+        run: |
+          rc=0
+          osv-scanner scan source -r . || rc=$?
+          case $rc in
+            0) ;;
+            128) echo "::notice::OSV-Scanner found no package manifests" ;;
+            *) exit "$rc" ;;
+          esac
+
+      - name: Dependencies (npm audit)
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
+
+      - name: Runtime (PHP end of life)
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -z $PROD_PHP_VERSION ]]; then
+            echo "::warning::Set the repository variable PROD_PHP_VERSION to the PHP version of the hosting"
+            exit 0
+          fi
+          bash tools/php-eol-check.sh "$PROD_PHP_VERSION"
+
+      - name: Secrets in git history (gitleaks)
+        if: ${{ !cancelled() }}
+        run: gitleaks git --redact --verbose .
+
+      - name: Workflow security (zizmor)
+        if: ${{ !cancelled() }}
+        run: pipx run zizmor==1.33.1 --offline --min-severity medium .github/workflows
+
+      - name: SBOM (CycloneDX)
+        if: ${{ !cancelled() }}
+        run: npm sbom --sbom-format cyclonedx --sbom-type application > sbom.cdx.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          retention-days: 90
+
+      # Code scanning is free only for public repositories; private ones keep the job logs above.
+      - name: SARIF reports
+        if: ${{ !cancelled() && env.PUBLIC_REPO == 'true' }}
+        run: |
+          mkdir -p sarif
+          osv-scanner scan source -r --format sarif . > sarif/osv.sarif || true
+          gitleaks git --redact --report-format sarif --report-path sarif/gitleaks.sarif . || true
+          pipx run zizmor==1.33.1 --offline --format sarif .github/workflows > sarif/zizmor.sarif || true
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        if: ${{ !cancelled() && env.PUBLIC_REPO == 'true' }}
+        with:
+          sarif_file: sarif
+
+  build:
+    name: Build and smoke test
+    needs: [lint, test, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same PHP as the hosting when known.
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ vars.PROD_PHP_VERSION || '8.4' }}
+          extensions: gd, pdo_sqlite, fileinfo, curl
+          ini-values: upload_max_filesize=4M, post_max_size=30M, max_file_uploads=7
+          coverage: none
+          tools: none
+
+      - name: Build artifact
+        run: bash deploy/build.sh "$GITHUB_SHA" dist
+
+      # The smoke run uses the built artifact, so the exact files that pass are the ones deployed.
+      - name: Smoke test the artifact
+        run: |
+          base="$RUNNER_TEMP/smoke"
+          mkdir -p "$base/data"
+          tar -C "$base" -xzf dist/topiary-site-*.tar.gz
+          export SITE_ORIGIN=http://127.0.0.1:8090
+          export AUTH_DB_PATH="$base/data/accounts.sqlite"
+          export VK_REDIRECT_URI=http://127.0.0.1:8090/api/auth/vk/callback
+          export CALLBACK_MAIL_FROM=noreply@example.test CALLBACK_MAIL_TO=orders@example.test
+          # mail() writes letters to a file instead of sending them.
+          php -d sendmail_path="tee -a $base/mail.log >/dev/null" \
+            -S 127.0.0.1:8090 -t "$base/site" tools/dev-router.php > "$RUNNER_TEMP/php.log" 2>&1 &
+          SMOKE_AUTH_DB_PATH="$AUTH_DB_PATH" SMOKE_SITE_DIR="$base/site" SMOKE_MAIL_LOG="$base/mail.log" \
+            bash tests/smoke.sh http://127.0.0.1:8090 --expect-version "${GITHUB_SHA:0:7}" --full
+
+      - name: PHP server log
+        if: failure()
+        run: cat "$RUNNER_TEMP/php.log" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        with:
+          name: site-${{ github.sha }}
+          path: dist/topiary-site-*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  staging:
+    name: Deploy to staging
+    needs: build
+    # Deploys stay off until DEPLOY_ENABLED=true is set as a repository variable (see DEPLOY.md).
+    if: >-
+      vars.DEPLOY_ENABLED == 'true' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.target == 'staging'))
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+  production:
+    name: Deploy to production
+    needs: [build, staging]
+    # Runs after staging when staging is enabled, directly otherwise. Only from main.
+    if: >-
+      always() && vars.DEPLOY_ENABLED == 'true' && needs.build.result == 'success' &&
+      (needs.staging.result == 'success' || needs.staging.result == 'skipped') &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.target == 'production'))
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+  notify:
+    name: Notify
+    needs: [lint, test, security, build, staging, production]
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FAILED: ${{ contains(needs.*.result, 'failure') }}
+          DEPLOYED: ${{ needs.production.result == 'success' || needs.staging.result == 'success' }}
+          RESULTS: >-
+            lint=${{ needs.lint.result }} test=${{ needs.test.result }}
+            security=${{ needs.security.result }} build=${{ needs.build.result }}
+            staging=${{ needs.staging.result }} production=${{ needs.production.result }}
+          REF: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ $FAILED == true ]]; then status="❌ ошибка"; elif [[ $DEPLOYED == true ]]; then status="✅ выкачено"; else exit 0; fi
+          bash tools/notify-telegram.sh "topiary-sad: $status
+          $EVENT $REF @ ${GITHUB_SHA:0:7}
+          $RESULTS
+          $RUN_URL"

@@ -1,10 +1,10 @@
 <?php
+
 declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-
 function respond(int $status, array $response): void
 {
     http_response_code($status);
@@ -27,12 +27,14 @@ if ($method === 'POST') {
 
 session_name('topiary_callback');
 $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-if (!session_start([
+if (
+    !session_start([
     'use_strict_mode' => 1,
     'cookie_httponly' => true,
     'cookie_samesite' => 'Strict',
     'cookie_secure' => $https,
-])) {
+    ])
+) {
     respond(503, ['message' => 'Форма временно недоступна.']);
 }
 
@@ -80,8 +82,12 @@ if (!preg_match('/^.{0,1000}$/usD', $description)) {
 }
 
 $order = $fields['order'] ?? '';
-if (!is_string($order) || strlen($order)>2500) respond(422,['message'=>'Сократите список товаров.']);
-if ($order !== '') $description .= "\nВыбор клиента (требуется проверка цены):\n".$order;
+if (!is_string($order) || strlen($order) > 2500) {
+    respond(422, ['message' => 'Сократите список товаров.']);
+}
+if ($order !== '') {
+    $description .= "\nВыбор клиента (требуется проверка цены):\n" . $order;
+}
 unset($_SESSION['challenge']);
 $_SESSION['next_attempt'] = $now + 3;
 $answer = $fields['answer'] ?? null;
@@ -97,7 +103,6 @@ if (!function_exists('mail') || !filter_var($sender, FILTER_VALIDATE_EMAIL) || !
 
 $_SESSION['next_attempt'] = $now + 30;
 session_write_close();
-
 $subject = '=?UTF-8?B?' . base64_encode('Заявка на звонок') . '?=';
 $letter = "Сад топиариев\r\nИмя: $name\r\nТелефон: $phone\r\nОписание: " . ($description === '' ? '—' : $description);
 $headers = [

@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 define('VK_CLIENT_ID', getenv('VK_CLIENT_ID') ?: '54889426');
@@ -13,25 +14,35 @@ define('SESSION_COOKIE', (SECURE ? '__Host-' : '') . 'topiary_session');
 require_once __DIR__ . '/email-auth.php';
 require_once __DIR__ . '/catalog.php';
 $site = parse_url(SITE_ORIGIN);
-if (!$site || isset($site['user']) || isset($site['pass']) ||
+if (
+    !$site || isset($site['user']) || isset($site['pass']) ||
     isset($site['query']) || isset($site['fragment']) || isset($site['path']) ||
-    (!SECURE && !(($site['scheme'] ?? '') === 'http' && in_array($site['host'] ?? '', ['127.0.0.1', 'localhost', '[::1]'], true)))) {
+    (!SECURE && !(($site['scheme'] ?? '') === 'http' && in_array($site['host'] ?? '', ['127.0.0.1', 'localhost', '[::1]'], true)))
+) {
     emailJson(503, ['error' => 'Нужно настроить адрес сайта.']);
 }
 
-function nowMs(): int { return (int)(microtime(true) * 1000); }
+function nowMs(): int
+{
+    return (int)(microtime(true) * 1000);
+}
 
-function randomId(): string {
+function randomId(): string
+{
     return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
 }
 
-function storeDir(): string {
+function storeDir(): string
+{
     $dir = dirname(emailPrivateDir()) . '/sessions';
-    if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) throw new RuntimeException('Session directory unavailable');
+    if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+        throw new RuntimeException('Session directory unavailable');
+    }
     return $dir;
 }
 
-function redirect(string $location): never {
+function redirect(string $location): never
+{
     header('Cache-Control: no-store');
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
@@ -39,64 +50,95 @@ function redirect(string $location): never {
     exit;
 }
 
-function writeCookie(string $name, string $value, int $seconds): void {
+function writeCookie(string $name, string $value, int $seconds): void
+{
     header('Set-Cookie: ' . $name . '=' . $value . '; Path=/; Max-Age=' . $seconds
         . '; HttpOnly; SameSite=Lax' . (SECURE ? '; Secure' : ''), false);
 }
 
-function readCookie(string $name): ?string {
+function readCookie(string $name): ?string
+{
     $raw = $_COOKIE[$name] ?? '';
     return is_string($raw) && preg_match('/^[A-Za-z0-9_-]{43}$/', $raw) ? $raw : null;
 }
 
-function singleParam(string $key): ?string {
+function singleParam(string $key): ?string
+{
     $values = [];
     foreach (explode('&', $_SERVER['QUERY_STRING'] ?? '') as $pair) {
         [$name, $value] = array_pad(explode('=', $pair, 2), 2, '');
-        if (urldecode($name) === $key) $values[] = urldecode($value);
+        if (urldecode($name) === $key) {
+            $values[] = urldecode($value);
+        }
     }
     return count($values) === 1 && $values[0] !== '' ? $values[0] : null;
 }
 
-function attemptSet(string $id, array $data): void {
+function attemptSet(string $id, array $data): void
+{
     file_put_contents(storeDir() . '/a_' . hash('sha256', $id) . '.json', json_encode($data), LOCK_EX);
 }
-function attemptGet(?string $id): ?array {
-    if (!$id) return null;
+function attemptGet(?string $id): ?array
+{
+    if (!$id) {
+        return null;
+    }
     $path = storeDir() . '/a_' . hash('sha256', $id) . '.json';
-    if (!is_file($path)) return null;
+    if (!is_file($path)) {
+        return null;
+    }
     $data = json_decode((string)file_get_contents($path), true);
-    if (!is_array($data) || ($data['expiresAt'] ?? 0) <= nowMs()) { @unlink($path); return null; }
+    if (!is_array($data) || ($data['expiresAt'] ?? 0) <= nowMs()) {
+        @unlink($path);
+        return null;
+    }
     return $data;
 }
-function attemptDelete(?string $id): void {
-    if ($id) @unlink(storeDir() . '/a_' . hash('sha256', $id) . '.json');
+function attemptDelete(?string $id): void
+{
+    if ($id) {
+        @unlink(storeDir() . '/a_' . hash('sha256', $id) . '.json');
+    }
 }
 
-function sessionSet(string $id, array $data): void {
+function sessionSet(string $id, array $data): void
+{
     $path = storeDir() . '/s_' . hash('sha256', $id) . '.json';
-    if (file_put_contents($path, json_encode($data), LOCK_EX) === false) throw new RuntimeException('Session storage unavailable');
+    if (file_put_contents($path, json_encode($data), LOCK_EX) === false) {
+        throw new RuntimeException('Session storage unavailable');
+    }
     @chmod($path, 0600);
 }
-function sessionGet(?string $id): ?array {
-    if (!$id) return null;
+function sessionGet(?string $id): ?array
+{
+    if (!$id) {
+        return null;
+    }
     $path = storeDir() . '/s_' . hash('sha256', $id) . '.json';
-    if (!is_file($path)) return null;
+    if (!is_file($path)) {
+        return null;
+    }
     $data = json_decode((string)file_get_contents($path), true);
-    if (!is_array($data) || ($data['expiresAt'] ?? 0) <= nowMs()) { @unlink($path); return null; }
+    if (!is_array($data) || ($data['expiresAt'] ?? 0) <= nowMs()) {
+        @unlink($path);
+        return null;
+    }
     return $data;
 }
-function sessionDelete(?string $id): void {
-    if ($id) @unlink(storeDir() . '/s_' . hash('sha256', $id) . '.json');
+function sessionDelete(?string $id): void
+{
+    if ($id) {
+        @unlink(storeDir() . '/s_' . hash('sha256', $id) . '.json');
+    }
 }
 
-function startVk(): never {
+function startVk(): never
+{
     $attemptId = randomId();
     $state = randomId();
     $verifier = randomId();
     attemptSet($attemptId, ['state' => $state, 'verifier' => $verifier, 'expiresAt' => nowMs() + ATTEMPT_SECONDS * 1000]);
     writeCookie(ATTEMPT_COOKIE, $attemptId, ATTEMPT_SECONDS);
-
     $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
     $query = http_build_query([
         'response_type' => 'code',
@@ -109,14 +151,15 @@ function startVk(): never {
     redirect(VK_ORIGIN . '/authorize?' . $query);
 }
 
-function finishVk(): never {
+function finishVk(): never
+{
     $failed = '/?login=error#login';
-
     $attemptId = readCookie(ATTEMPT_COOKIE);
     $attempt = attemptGet($attemptId);
-    if (!$attempt || singleParam('state') !== $attempt['state']) redirect($failed);
+    if (!$attempt || singleParam('state') !== $attempt['state']) {
+        redirect($failed);
+    }
     attemptDelete($attemptId);
-
     if (isset($_GET['error'])) {
         $cancelled = ($_GET['error'] === 'access_denied' && !isset($_GET['code']));
         redirect($cancelled ? '/?login=cancelled#login' : $failed);
@@ -124,7 +167,9 @@ function finishVk(): never {
 
     $code = singleParam('code');
     $deviceId = singleParam('device_id');
-    if (!$code || strlen($code) > 4096 || !$deviceId || strlen($deviceId) > 512) redirect($failed);
+    if (!$code || strlen($code) > 4096 || !$deviceId || strlen($deviceId) > 512) {
+        redirect($failed);
+    }
 
     // Обмен: все параметры в query-строке, в теле — только code (как в server.mjs)
     $query = http_build_query([
@@ -143,16 +188,20 @@ function finishVk(): never {
         'ignore_errors' => true,
     ]]);
     $body = @file_get_contents(VK_ORIGIN . '/oauth2/auth?' . $query, false, $context);
-    if ($body === false) redirect($failed);
+    if ($body === false) {
+        redirect($failed);
+    }
 
     $token = json_decode($body, true);
     $userId = $token['user_id'] ?? null;
     $userIdOk = is_int($userId) ? ($userId > 0) : (is_string($userId) && ctype_digit($userId) && (int)$userId > 0);
-    if (!is_array($token)
+    if (
+        !is_array($token)
         || isset($token['error'])
         || ($token['state'] ?? null) !== $attempt['state']
         || !is_string($token['access_token'] ?? null) || !trim($token['access_token'])
-        || !$userIdOk) {
+        || !$userIdOk
+    ) {
         redirect($failed);
     }
 
@@ -171,37 +220,56 @@ try {
     header('X-Content-Type-Options: nosniff');
     $host = ($site['host'] ?? '') . (isset($site['port']) ? ':' . $site['port'] : '');
     if (strtolower($_SERVER['HTTP_HOST'] ?? '') !== $host) {
-        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') emailJson(403, ['error' => 'Откройте основной адрес сайта.']);
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+            emailJson(403, ['error' => 'Откройте основной адрес сайта.']);
+        }
         redirect(SITE_ORIGIN . '/#login');
     }
-    if (in_array($path, ['/api/auth/register', '/api/auth/login', '/api/auth/logout'], true)) emailHandle($path);
-    if ($path === '/api/catalog' || str_starts_with($path, '/api/admin/') || str_starts_with($path, '/media/')) catalogHandle($path);
-if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    http_response_code(405);
-    header('Allow: GET');
-    exit;
-}
-
-switch ($path) {
-    case '/api/auth/session':
-        $session = sessionGet(readCookie(SESSION_COOKIE));
-        $result = ['authenticated' => $session !== null, 'providers' => emailAvailable() ? ['email', 'vk'] : ['vk']];
-        if ($session && isset($session['account']['email'])) $result['account'] = ['email' => $session['account']['email']];
-        if ($session) $result['admin'] = catalogIsAdmin($session);
-        emailJson(200, $result);
-
-    case '/api/auth/vk/start':
-        startVk();
-
-    case '/api/auth/vk/callback':
-    case '/auth/vkid':
-        if ($path !== parse_url(VK_REDIRECT_URI, PHP_URL_PATH)) { http_response_code(404); exit; }
-        finishVk();
-
-    default:
-        http_response_code(404);
+    if (in_array($path, ['/api/auth/register', '/api/auth/login', '/api/auth/logout'], true)) {
+        emailHandle($path);
+    }
+    if ($path === '/api/catalog' || str_starts_with($path, '/api/admin/') || str_starts_with($path, '/media/')) {
+        catalogHandle($path);
+    }
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        http_response_code(405);
+        header('Allow: GET');
         exit;
-}
+    }
+
+    switch ($path) {
+        case '/api/auth/session':
+            $session = sessionGet(readCookie(SESSION_COOKIE));
+            $result = [
+                'authenticated' => $session !== null,
+                'providers' => emailAvailable() ? ['email', 'vk'] : ['vk'],
+            ];
+            if ($session && isset($session['account']['email'])) {
+                $result['account'] = ['email' => $session['account']['email']];
+            }
+            if ($session) {
+                $result['admin'] = catalogIsAdmin($session);
+            }
+            emailJson(200, $result);
+            // no break: emailJson() never returns
+
+        case '/api/auth/vk/start':
+            startVk();
+            // no break: startVk() never returns
+
+        case '/api/auth/vk/callback':
+        case '/auth/vkid':
+            if ($path !== parse_url(VK_REDIRECT_URI, PHP_URL_PATH)) {
+                http_response_code(404);
+                exit;
+            }
+            finishVk();
+            // no break: finishVk() never returns
+
+        default:
+            http_response_code(404);
+            exit;
+    }
 } catch (Throwable $error) {
     emailJson(503, ['error' => 'Вход временно недоступен. Попробуйте позже.']);
 }

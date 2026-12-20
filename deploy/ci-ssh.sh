@@ -3,12 +3,12 @@
 #
 #   ci-ssh.sh setup                 validate config, write SSH key/config, render env block
 #   ci-ssh.sh upload <artifact>     copy artifact + remote-deploy.sh to $DEPLOY_HOME/incoming/<run>
-#   ci-ssh.sh remote plan|deploy|rollback|status
+#   ci-ssh.sh remote plan|deploy|rollback|status|php-version
 #   ci-ssh.sh cleanup               remove the upload dir on the server and the local key
 #
 # Inputs come from the GitHub Environment (vars/secrets), passed as env variables:
 #   SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
-#   DOCROOT DEPLOY_HOME SITE_URL [AUTH_DB_PATH] [MANAGE_PHP_ENV]
+#   DOCROOT DEPLOY_HOME SITE_URL [AUTH_DB_PATH] [PHP_BIN] [MANAGE_PHP_ENV]
 #   if MANAGE_PHP_ENV=true: SITE_ORIGIN VK_CLIENT_ID VK_REDIRECT_URI CALLBACK_MAIL_FROM CALLBACK_MAIL_TO [PHP_VALUES]
 set -euo pipefail
 
@@ -34,7 +34,7 @@ case ${1:-} in
     [[ $SSH_HOST =~ ^[A-Za-z0-9.-]+$ ]] || die "SSH_HOST must be a host name or IPv4 address"
     [[ $SSH_USER =~ ^[A-Za-z0-9._-]+$ ]] || die "SSH_USER has unexpected characters"
     [[ ${SSH_PORT:-22} =~ ^[0-9]{1,5}$ ]] || die "SSH_PORT must be a number"
-    for v in DOCROOT DEPLOY_HOME AUTH_DB_PATH; do
+    for v in DOCROOT DEPLOY_HOME AUTH_DB_PATH PHP_BIN; do
       [[ -z ${!v:-} || ${!v} =~ $path_re ]] || die "$v must be an absolute path of [A-Za-z0-9._/-]"
     done
     [[ $SITE_URL =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "SITE_URL must be https://host without a trailing slash"
@@ -81,8 +81,8 @@ EOF
     basename "$artifact" > "$work/artifact-name"
     ;;
   remote)
-    action=${2:?plan|deploy|rollback|status}
-    envs="DOCROOT='$DOCROOT' DEPLOY_HOME='$DEPLOY_HOME' AUTH_DB_PATH='${AUTH_DB_PATH:-}'"
+    action=${2:?plan|deploy|rollback|status|php-version}
+    envs="DOCROOT='$DOCROOT' DEPLOY_HOME='$DEPLOY_HOME' AUTH_DB_PATH='${AUTH_DB_PATH:-}' PHP_BIN='${PHP_BIN:-php}'"
     case $action in
       plan|deploy)
         envconf=''
@@ -95,6 +95,10 @@ EOF
         put "$(dirname "$0")/remote-deploy.sh" "$run_dir"
         # shellcheck disable=SC2029
         ssh_t "$envs bash '$run_dir/remote-deploy.sh' $action";;
+      php-version)
+        # The CLI binary the deploy uses; set PHP_BIN to the same version the site runs on.
+        # shellcheck disable=SC2016,SC2029  # PHP code; PHP_BIN is validated above
+        ssh_t "'${PHP_BIN:-php}' -r 'echo PHP_VERSION;'";;
       *) die "unknown remote action $action";;
     esac
     ;;

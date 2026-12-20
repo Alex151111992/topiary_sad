@@ -1,0 +1,24 @@
+{
+  "extends": "stylelint-config-recommended",
+  "rules": {
+    "no-descending-specificity": null,
+    "no-duplicate-selectors": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
+    "declaration-property-value-keyword-no-deprecated": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
+    "property-no-deprecated": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ]
+  }
+}

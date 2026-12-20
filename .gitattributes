@@ -1,0 +1,7 @@
+# Scripts run on Linux (runner, hosting): always LF, whatever the committer's OS.
+* text=auto eol=lf
+*.jpg  binary
+*.jpeg binary
+*.png  binary
+*.webp binary
+*.zip  binary
