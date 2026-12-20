@@ -43,7 +43,7 @@
       font-weight: bold;
     }
   </style>
-<link rel="stylesheet" href="auth.css"><link rel="stylesheet" href="shop.css?v=gallery1"></head>
+<link rel="stylesheet" href="auth.css"><link rel="stylesheet" href="shop.css?v=catalog1220"></head>
 <body>
 
 <header class="site-header">
@@ -156,7 +156,13 @@
   <!-- КАТАЛОГ ТОВАРОВ -->
   <section id="catalog">
     <h2 class="section-title">Каталог топиарных изделий</h2>
-    <div id="catalog-grid">
+    <div id="catalog-filters" role="group" aria-label="Разделы каталога" hidden>
+      <button type="button" data-kind="all" aria-pressed="true">Всё изделие</button>
+      <button type="button" data-kind="green" aria-pressed="false">Объёмные изделия из зелёной травы</button>
+      <button type="button" data-kind="color" aria-pressed="false">Объёмные изделия из цветной травы</button>
+      <button type="button" data-kind="flat" aria-pressed="false">Плоские изделия (панно)</button>
+    </div>
+    <div id="catalog-grid" aria-live="polite">
       <p style="grid-column: 1/-1; text-align:center; color:#777;">Загрузка каталога...</p>
     </div>
   </section>
@@ -246,7 +252,7 @@
       </div>
       <div id="account-panel" class="auth-content" hidden>
         <p id="account-label"></p>
-        <a id="admin-link" class="btn" href="/admin" hidden>Управление каталогом</a>
+        <a id="admin-link" class="btn" href="/admin.html" hidden>Управление каталогом</a>
         <button id="logout-button" class="btn" type="button">Выйти из аккаунта</button>
       </div>
       <p id="login-status" role="status">Для входа требуется подключение к серверу сайта.</p>
@@ -285,6 +291,6 @@
   }
 </script>
 
-<script src="script.js?v=gallery1"></script>
-<script src="shop.js?v=20261217"></script><script src="callback-form.js?v=20261217"></script></body>
+<script src="script.js?v=catalog1220"></script>
+<script src="shop.js?v=catalog1220"></script><script src="callback-form.js?v=20261217"></script></body>
 </html>

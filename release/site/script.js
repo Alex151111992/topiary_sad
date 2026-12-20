@@ -1,4 +1,22 @@
 // The shared server catalogue replaces the old per-browser localStorage editor.
+function productAction(btn,product,view){
+  const custom=product.order_mode==='custom';
+  btn.textContent=custom?'Под заказ':'В корзину';
+  btn.onclick=()=>{
+    view?.close();
+    if(custom) window.requestProduct(product);
+    else window.addProduct(product);
+  };
+}
+
+function catalogKind(category){
+  const text=String(category).trim().toLowerCase().replaceAll('ё','е');
+  if(/панно|плоски/.test(text)) return 'flat';
+  if(/цветн/.test(text)) return 'color';
+  if(/зелен/.test(text)) return 'green';
+  return 'other';
+}
+
 function showProduct(product,price) {
   const view=document.querySelector('#product-view');
   const main=view.querySelector('#product-photo'), thumbs=view.querySelector('#product-thumbs');
@@ -30,7 +48,7 @@ function showProduct(product,price) {
   view.querySelector('p').textContent=product.desc;
   view.querySelector('strong').textContent=price;
   view.querySelector('.dismiss').onclick=()=>view.close();
-  view.querySelector('.btn').onclick=()=>{view.close();window.addProduct(product)};
+  productAction(view.querySelector('.btn'),product,view);
   view.showModal(); view.scrollTop=0;
 }
 
@@ -47,8 +65,7 @@ function productCard(product) {
   const price = document.createElement('div'); price.className = 'price';
   price.textContent = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 }).format(product.price);
   const buy=document.createElement('button');
-  buy.type='button'; buy.textContent='В корзину';
-  buy.onclick=()=>window.addProduct(product);
+  buy.type='button'; productAction(buy,product);
   image.decoding='async';
   const details=document.createElement('button');
   details.type='button'; details.className='open-product'; details.textContent='Подробнее';
@@ -68,11 +85,30 @@ async function refreshCatalog() {
     if (!response.ok) throw new Error();
     const result = await response.json();
     if (!Array.isArray(result.products)) throw new Error();
-    grid.replaceChildren(...result.products.map(productCard));
+    const filters=document.querySelector('#catalog-filters');
+    function display(kind){
+      const products=result.products.filter(p=>kind==='all'||catalogKind(p.category)===kind);
+      grid.replaceChildren(...products.map(productCard));
+      if(!products.length && result.products.length){
+        const note=document.createElement('p');
+        note.textContent='В этом разделе пока нет изделий.';
+        note.className='catalog-empty';grid.append(note);
+      }
+      filters?.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.kind===kind)));
+    }
+    display(filters?.querySelector('[aria-pressed=true]')?.dataset.kind || 'all');
+    if(filters){
+      filters.hidden=!result.products.length;
+      filters.onclick=e=>{
+        const button=e.target.closest('button[data-kind]');
+        if(button) display(button.dataset.kind);
+      };
+    }
     if (!result.products.length) {
       const empty = document.createElement('p'); empty.textContent = 'В каталоге пока нет опубликованных изделий.'; grid.append(empty);
     }
   } catch {
+    document.querySelector('#catalog-filters')?.setAttribute('hidden','');
     const message = document.createElement('p'); message.textContent = 'Не удалось загрузить каталог. ';
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Попробовать снова';
     retry.addEventListener('click', refreshCatalog); grid.replaceChildren(message, retry);

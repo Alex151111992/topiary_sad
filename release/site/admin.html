@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Каталог — панель администратора Топиарий Сад</title>
   <link rel="stylesheet" href="admin.css?v=gallery1">
-  <script src="admin.js?v=gallery1" defer></script>
+  <script src="admin.js?v=catalog1220" defer></script>
 </head>
 <body>
   <header class="admin-header"><a class="brand" href="/">Топиарий Сад</a><span>Панель администратора</span><a href="/#catalog">Посмотреть сайт ↗</a></header>
@@ -32,7 +32,8 @@
             <input type="hidden" name="id"><input type="hidden" name="version">
             <label>Название<input name="name" required maxlength="120" placeholder="Например, Топиар «Олень»"></label>
             <label>Описание<textarea name="desc" maxlength="2000" rows="4" placeholder="Материал, размеры и особенности изделия"></textarea></label>
-            <div class="form-row"><label>Цена, ₽<input name="price" type="number" inputmode="decimal" min="0.01" max="9999999.99" step="0.01" required></label><label>Категория<input name="category" maxlength="60" required list="categories" placeholder="Например, Фигуры"><datalist id="categories"></datalist></label></div>
+            <label>Кнопка на карточке<select name="order_mode"><option value="cart">В корзину</option><option value="custom">Под заказ</option></select></label>
+            <div class="form-row"><label>Цена, ₽<input name="price" type="number" inputmode="decimal" min="0.01" max="9999999.99" step="0.01" required></label><label>Категория<select name="category" required><option value="">Выберите раздел</option><option value="Зеленые">Зелёные</option><option value="Цветные">Цветные</option><option value="Плоские">Плоские (панно)</option></select></label></div>
             <label>Фотография<input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-hint"></label>
             <p id="photo-hint" class="hint">JPEG, PNG или WebP до 4 МБ. Максимум 4096×4096 и 8 мегапикселей.</p>
             <label class="checkbox"><input type="checkbox" name="removePhoto" value="1">Убрать сохранённое фото</label>

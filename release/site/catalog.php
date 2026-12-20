@@ -24,6 +24,10 @@ function catalogDb(): PDO {
     // A marker prevents products reappearing if an operator empties the table later.
     $db->exec('BEGIN IMMEDIATE');
     try {
+        $columns = $db->query('PRAGMA table_info(products)')->fetchAll(PDO::FETCH_COLUMN,1);
+        if (!in_array('order_mode',$columns,true)) {
+            $db->exec("ALTER TABLE products ADD COLUMN order_mode TEXT NOT NULL DEFAULT 'cart' CHECK(order_mode IN ('cart','custom'))");
+        }
         if (!$db->query("SELECT value FROM catalog_meta WHERE key = 'seeded'")->fetchColumn()) {
             $insert = $db->prepare('INSERT INTO products(name,description,price_cents,category,published,image,updated_at) VALUES(?,?,?,?,1,?,?)');
             foreach ([
@@ -88,6 +92,7 @@ function catalogPhotos(int $id): array {
 function catalogRow(array $row, bool $admin): array {
     $product = ['id'=>(int)$row['id'],'name'=>$row['name'],'desc'=>$row['description'],
         'price'=>(int)$row['price_cents']/100,'category'=>$row['category'],'img'=>$row['image']];
+    $product['order_mode'] = $row['order_mode'];
     $product['gallery'] = catalogPhotos((int)$row['id']);
     if ($admin) $product += ['published'=>(bool)$row['published'],'version'=>(int)$row['version'],'updatedAt'=>(int)$row['updated_at']];
     return $product;
@@ -179,6 +184,8 @@ function catalogHandle(string $path): never {
     catalogMutation();
     if (!str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'multipart/form-data;')) emailJson(415,['error'=>'Нужна форма товара.']);
     $name = catalogText('name',1,120); $description = catalogText('desc',0,2000); $category = catalogText('category',1,60);
+    if (isset($_POST['order_mode']) && !in_array($_POST['order_mode'],['cart','custom'],true))
+        emailJson(422,['error'=>'Выберите кнопку товара.']);
     $price = $_POST['price'] ?? '';
     if (!is_string($price) || !preg_match('/^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,2})?$/',$price)) emailJson(422,['error'=>'Укажите цену от 0,01 до 9 999 999,99 ₽.']);
     $cents = (int)round((float)$price*100);
@@ -218,13 +225,13 @@ function catalogHandle(string $path): never {
     $image = $photo ?? (($_POST['removePhoto'] ?? '') === '1' ? '/assets/catalog-placeholder.svg' : ($old['image'] ?? '/assets/catalog-placeholder.svg'));
     try {
         $db->beginTransaction();
-        $values = [$name,$description,$cents,$category,(int)$_POST['published'],$image,time()];
+        $values = [$name,$description,$cents,$category,(int)$_POST['published'],$image,time(),$_POST['order_mode'] ?? $old['order_mode'] ?? 'cart'];
         if ($old) {
-            $save = $db->prepare('UPDATE products SET name=?,description=?,price_cents=?,category=?,published=?,image=?,updated_at=?,version=version+1 WHERE id=? AND version=?');
+            $save = $db->prepare('UPDATE products SET name=?,description=?,price_cents=?,category=?,published=?,image=?,updated_at=?,order_mode=?,version=version+1 WHERE id=? AND version=?');
             $save->execute([...$values,$id,$version]);
             if ($save->rowCount() !== 1) { $db->rollBack();  emailJson(409,['error'=>'Товар уже изменён. Откройте его заново.']); }
         } else {
-            $save = $db->prepare('INSERT INTO products(name,description,price_cents,category,published,image,updated_at) VALUES(?,?,?,?,?,?,?)');
+            $save = $db->prepare('INSERT INTO products(name,description,price_cents,category,published,image,updated_at,order_mode) VALUES(?,?,?,?,?,?,?,?)');
             $save->execute($values); $id = $db->lastInsertId();
         }
         $db->prepare('DELETE FROM product_photos WHERE product_id=?')->execute([$id]);

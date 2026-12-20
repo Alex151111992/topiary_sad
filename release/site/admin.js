@@ -60,6 +60,13 @@
     if (saving) return;
     closeEditor(); $('#editor').hidden=false;
     $('#editor-title').textContent=product ? 'Редактировать изделие' : 'Новое изделие';
+    const category=form.elements.category;
+    category.querySelector('[data-legacy]')?.remove();
+    if(product?.category && !Array.from(category.options).some(o=>o.value===product.category)){
+      const opt=new Option(product.category,product.category);
+      opt.dataset.legacy='1'; category.add(opt);
+    }
+    form.elements.order_mode.value=product?.order_mode || 'cart';
     for(const key of ['id','version','name','desc','price','category']) form.elements[key].value=product?.[key] ?? '';
     form.elements.published.value=product ? (product.published ? '1':'0') : '1';
     loadExtras(product); savedImage=product?.img || ''; preview();
@@ -70,7 +77,7 @@
     const categories=[...new Set(products.map(p=>p.category))].sort((a,b)=>a.localeCompare(b,'ru'));
     $('#filter-category').replaceChildren(new Option('Все категории',''),...categories.map(c=>new Option(c,c)));
     if(categories.includes(selected)) $('#filter-category').value=selected;
-    $('#categories').replaceChildren(...categories.map(c=>new Option(c,c)));
+
   }
   function renderList() {
     const search=$('#product-search').value.trim().toLocaleLowerCase('ru');

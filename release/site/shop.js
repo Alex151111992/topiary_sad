@@ -42,6 +42,7 @@
     try{localStorage.setItem(cartKey,JSON.stringify(cart))}catch{}
   }
   function change(){if(fromCart)select('',false);render()}
+  window.requestProduct=({name,price})=>select('Под заказ — '+name+' · предварительно '+money(price),false);
   window.addProduct=({name,price})=>{
     if(cart.length>=30){alert('В одной заявке до 30 изделий.');return}
     cart.push({name,price});change();openShop(true);
