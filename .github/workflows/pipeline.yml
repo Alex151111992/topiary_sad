@@ -67,9 +67,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run -s lint:html
 
+      # Pinned: the runner's system ShellCheck is older and reports differently.
       - name: Shell scripts (ShellCheck)
         if: ${{ !cancelled() }}
-        run: shellcheck deploy/*.sh tests/*.sh tools/*.sh
+        run: pipx run --spec shellcheck-py==0.12.0.1 shellcheck deploy/*.sh tests/*.sh tools/*.sh
 
       - name: Workflows (actionlint)
         if: ${{ !cancelled() }}

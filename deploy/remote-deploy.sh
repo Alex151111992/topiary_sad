@@ -49,7 +49,9 @@ safe_path() { # relative, no traversal, no control chars
   [[ -n $1 && $1 != /* && $1 != -* && ! $1 =~ (^|/)\.\.(/|$) && ! $1 =~ [[:cntrl:]] ]]
 }
 
-state_get() { [[ -f $STATE/$1 ]] && cat "$STATE/$1" || true; }
+state_get() {
+  if [[ -f $STATE/$1 ]]; then cat "$STATE/$1"; fi
+}
 
 extract_release() { # <tarball> -> prints release dir
   local tarball=$1 tmp rev dir
