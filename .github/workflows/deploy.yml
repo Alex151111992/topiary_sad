@@ -78,16 +78,22 @@ jobs:
       - name: Smoke test
         if: ${{ !inputs.dry_run }}
         run: |
-          args=(--expect-version "${GITHUB_SHA:0:7}")
+          args=(--expect-version "${GITHUB_SHA:0:7}" --check-headers)
           if [[ -n $REDIRECT_FROM ]]; then args+=(--redirect-from "$REDIRECT_FROM"); fi
           bash tests/smoke.sh "$SITE_URL" "${args[@]}"
+
+      # Informational: shared-hosting timings fluctuate, a slow sample must not roll back a release.
+      - name: Response time and certificate
+        if: ${{ !inputs.dry_run }}
+        continue-on-error: true
+        run: bash tools/perf-check.sh "$SITE_URL"
 
       - name: Roll back after failed smoke test
         if: ${{ failure() && steps.deploy.outcome == 'success' }}
         run: |
           echo "::error::Smoke test failed, restoring the previous files"
           bash deploy/ci-ssh.sh remote rollback
-          bash tests/smoke.sh "$SITE_URL"
+          bash tests/smoke.sh "$SITE_URL" --check-headers
 
       - name: Clean up
         if: always()

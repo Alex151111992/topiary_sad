@@ -1,0 +1,64 @@
+name: loadtest
+
+# Manual load test with k6. Runs inside the chosen GitHub Environment, so production
+# needs the same approval as a deploy. Agree large tests with the hosting first:
+# the provider's DDoS protection may block the runner's address.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [staging, production]
+        default: staging
+      vus:
+        description: Virtual users (simultaneous visitors)
+        type: number
+        default: 10
+      duration:
+        description: Time at full load, e.g. 1m, 3m
+        type: string
+        default: 1m
+
+permissions:
+  contents: read
+
+jobs:
+  k6:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.target }}
+      url: ${{ vars.SITE_URL }}
+    steps:
+      - name: Check inputs
+        env:
+          VUS: ${{ inputs.vus }}
+          DURATION: ${{ inputs.duration }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          if ! [[ $VUS =~ ^[0-9]+$ ]] || (( VUS < 1 || VUS > 50 )); then echo "::error::vus must be 1..50"; exit 1; fi
+          [[ $DURATION =~ ^[0-9]{1,2}[sm]$ ]] || { echo "::error::duration must look like 30s or 2m"; exit 1; }
+          if [[ $TARGET == production ]] && (( VUS > 20 )); then echo "::error::at most 20 users against production"; exit 1; fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
+        with:
+          k6-version: '2.4.0'
+
+      - name: Run k6
+        env:
+          BASE_URL: ${{ vars.SITE_URL }}
+          BASIC_AUTH: ${{ secrets.SITE_BASIC_AUTH }}
+          VUS: ${{ inputs.vus }}
+          DURATION: ${{ inputs.duration }}
+        run: k6 run --summary-export k6-summary.json loadtest/k6.js
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: k6-summary
+          path: k6-summary.json
+          retention-days: 30

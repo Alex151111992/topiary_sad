@@ -64,6 +64,7 @@ function emailDb(): PDO
         password_hash TEXT NOT NULL, created_at INTEGER NOT NULL
     )');
     $db->exec('CREATE TABLE IF NOT EXISTS email_rates (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at INTEGER NOT NULL)');
+    $db->exec('CREATE INDEX IF NOT EXISTS email_rates_expires ON email_rates(expires_at)');
     return $db;
 }
 
@@ -77,29 +78,71 @@ function emailAvailable(): bool
     }
 }
 
-function emailTakeRate(string $key, int $limit): bool
+/**
+ * Fixed-window rate limit shared by login, VK start and the callback form.
+ * Keys are hashed, so the table never stores IPs or e-mail addresses in clear.
+ * When the table is full, the entries closest to expiry are evicted: a flood of
+ * new keys can no longer lock everybody out (it previously refused all new keys).
+ */
+const RATE_MAX_ROWS = 20000;
+
+function emailTakeRate(string $key, int $limit, int $windowSeconds = 900): bool
 {
     $db = emailDb();
     $key = hash('sha256', $key);
     $db->exec('BEGIN IMMEDIATE');
     try {
-        $prune = $db->prepare('DELETE FROM email_rates WHERE expires_at <= ?');
-        $prune->execute([time()]);
+        $now = time();
+        $db->prepare('DELETE FROM email_rates WHERE expires_at <= ?')->execute([$now]);
         $find = $db->prepare('SELECT count FROM email_rates WHERE key = ?');
         $find->execute([$key]);
         $row = $find->fetch(PDO::FETCH_ASSOC);
-        if (!$row && (int)$db->query('SELECT COUNT(*) FROM email_rates')->fetchColumn() >= 4096) {
-            $db->exec('COMMIT');
-            return false;
+        if (!$row) {
+            $excess = (int)$db->query('SELECT COUNT(*) FROM email_rates')->fetchColumn() - RATE_MAX_ROWS + 1;
+            if ($excess > 0) {
+                $evict = $db->prepare(
+                    'DELETE FROM email_rates WHERE key IN (SELECT key FROM email_rates ORDER BY expires_at LIMIT ?)'
+                );
+                $evict->execute([$excess]);
+            }
         }
-        $update = $db->prepare('INSERT INTO email_rates(key, count, expires_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = count + 1');
-        $update->execute([$key, time() + 900]);
+        $update = $db->prepare(
+            'INSERT INTO email_rates(key, count, expires_at) VALUES (?, 1, ?) '
+            . 'ON CONFLICT(key) DO UPDATE SET count = count + 1'
+        );
+        $update->execute([$key, $now + $windowSeconds]);
         $db->exec('COMMIT');
         return ((int)($row['count'] ?? 0) + 1) <= $limit;
     } catch (Throwable $error) {
         $db->exec('ROLLBACK');
         throw $error;
     }
+}
+
+/** Client address as seen by PHP (the hosting front end passes the real address). */
+function clientIp(): string
+{
+    return $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+}
+
+/**
+ * Deletes files older than $maxAgeSeconds from a private directory, matching $pattern.
+ * Used for expired login attempts and sessions; at most $limit files per call.
+ */
+function privateFilesGc(string $dir, string $pattern, int $maxAgeSeconds, int $limit = 2000): int
+{
+    $removed = 0;
+    $cutoff = time() - $maxAgeSeconds;
+    foreach (glob($dir . '/' . $pattern, GLOB_NOSORT) ?: [] as $file) {
+        if ($removed >= $limit) {
+            break;
+        }
+        $mtime = @filemtime($file);
+        if ($mtime !== false && $mtime < $cutoff && @unlink($file)) {
+            $removed++;
+        }
+    }
+    return $removed;
 }
 
 function emailPasswordValid(mixed $password): bool
@@ -144,7 +187,7 @@ function emailHandle(string $path): never
         writeCookie(SESSION_COOKIE, '', 0);
         emailJson(200, ['authenticated' => false]);
     }
-    if (!emailTakeRate('ip:' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), 30)) {
+    if (!emailTakeRate('ip:' . clientIp(), 30)) {
         header('Retry-After: 900');
         emailJson(429, ['error' => 'Слишком много попыток. Попробуйте через 15 минут.']);
     }

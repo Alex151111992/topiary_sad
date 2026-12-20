@@ -1,35 +1,47 @@
 name: monitor
 
-# Read-only check of the live site every 3 hours. Uses the repository variable PROD_URL
-# (not the production environment, which needs an approval for every run).
+# Checks the live site every 30 minutes: availability, security headers,
+# response times and the TLS certificate. Read-only.
+# Uses the repository variable PROD_URL (not the production environment,
+# which needs an approval for every run).
 on:
   schedule:
-    - cron: '41 */3 * * *'
+    - cron: '11,41 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: monitor
+  cancel-in-progress: true
 
 jobs:
   production:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     if: vars.PROD_URL != ''
+    env:
+      PROD_URL: ${{ vars.PROD_URL }}
+      PERF_MAX_TTFB_MS: ${{ vars.PERF_MAX_TTFB_MS || '1500' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Smoke test (read-only)
-        env:
-          PROD_URL: ${{ vars.PROD_URL }}
-        run: bash tests/smoke.sh "$PROD_URL"
+
+      - name: Availability and security headers
+        run: bash tests/smoke.sh "$PROD_URL" --check-headers
+
+      - name: Response time and certificate
+        if: ${{ !cancelled() }}
+        run: bash tools/perf-check.sh "$PROD_URL"
+
       - name: Telegram on failure
         if: failure()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          PROD_URL: ${{ vars.PROD_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          bash tools/notify-telegram.sh "⚠️ $PROD_URL: проверка сайта не прошла
+          bash tools/notify-telegram.sh "⚠️ $PROD_URL: мониторинг нашёл проблему (доступность, заголовки, скорость или сертификат)
           $RUN_URL"

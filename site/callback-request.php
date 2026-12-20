@@ -5,6 +5,15 @@ declare(strict_types=1);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
+
+require_once __DIR__ . '/email-auth.php';
+
+// Anti-spam limits (per client address, stored hashed in the private database).
+const CALLBACK_QUESTIONS_PER_15_MIN = 60;
+const CALLBACK_POSTS_PER_HOUR = 5;
+// A person needs at least this long to read the form and solve the sum.
+const CALLBACK_MIN_SECONDS = 2;
+
 function respond(int $status, array $response): void
 {
     http_response_code($status);
@@ -12,10 +21,25 @@ function respond(int $status, array $response): void
     exit;
 }
 
+/** Rate limit that fails open: a database outage must not hide the form from customers. */
+function callbackAllowed(string $kind, int $limit, int $windowSeconds): bool
+{
+    try {
+        return emailTakeRate('callback-' . $kind . ':' . clientIp(), $limit, $windowSeconds);
+    } catch (Throwable $error) {
+        error_log('callback rate limit unavailable: ' . $error->getMessage());
+        return true;
+    }
+}
+
 $method = $_SERVER['REQUEST_METHOD'];
 if ($method !== 'GET' && $method !== 'POST') {
     header('Allow: GET, POST');
     respond(405, ['message' => 'Этот способ запроса не поддерживается.']);
+}
+if ($method === 'GET' && !callbackAllowed('question', CALLBACK_QUESTIONS_PER_15_MIN, 900)) {
+    header('Retry-After: 900');
+    respond(429, ['message' => 'Слишком много запросов. Попробуйте позже.']);
 }
 
 if ($method === 'POST') {
@@ -48,6 +72,7 @@ if ($method === 'GET') {
             'question' => "$left + $right = ?",
             'answer' => (string) ($left + $right),
             'expires' => $now + 600,
+            'issued' => $now,
         ];
         $_SESSION['challenge'] = $challenge;
     }
@@ -57,6 +82,10 @@ if ($method === 'GET') {
 if (($_SESSION['next_attempt'] ?? 0) > $now) {
     respond(429, ['message' => 'Подождите немного перед следующей отправкой.']);
 }
+if (!callbackAllowed('post', CALLBACK_POSTS_PER_HOUR, 3600)) {
+    header('Retry-After: 3600');
+    respond(429, ['message' => 'С вашего адреса уже отправлено много заявок. Попробуйте через час или позвоните нам.']);
+}
 
 $body = file_get_contents('php://input', false, null, 0, 8193);
 if ($body === false || strlen($body) > 8192) {
@@ -65,6 +94,12 @@ if ($body === false || strlen($body) > 8192) {
 $fields = json_decode($body, true, 4);
 if (!is_array($fields)) {
     respond(400, ['message' => 'Не удалось прочитать заявку.']);
+}
+// Hidden field people never see: a bot that fills it gets a normal answer and no letter.
+if (($fields['website'] ?? '') !== '') {
+    unset($_SESSION['challenge']);
+    $_SESSION['next_attempt'] = $now + 30;
+    respond(200, ['ok' => true, 'message' => 'Заявка передана на отправку. Мы свяжемся с вами.', 'refresh' => true]);
 }
 
 $name = is_string($fields['name'] ?? null) ? trim($fields['name']) : '';
@@ -91,6 +126,9 @@ if ($order !== '') {
 unset($_SESSION['challenge']);
 $_SESSION['next_attempt'] = $now + 3;
 $answer = $fields['answer'] ?? null;
+if ($challenge !== null && $now - ($challenge['issued'] ?? 0) < CALLBACK_MIN_SECONDS) {
+    respond(422, ['message' => 'Заявка отправлена слишком быстро. Решите новый пример и повторите.', 'refresh' => true]);
+}
 if ($challenge === null || $challenge['expires'] <= $now || $answer !== $challenge['answer']) {
     respond(422, ['message' => 'Решите новый пример и повторите отправку.', 'refresh' => true]);
 }

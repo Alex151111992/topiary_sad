@@ -13,6 +13,7 @@ const loginResults = new Map([
   ['cancelled', 'Вход через VK отменён. Можно попробовать снова или войти по почте.'],
   ['error', 'Войти через VK не удалось. Попробуйте ещё раз или войдите по почте.'],
   ['unconfigured', 'Вход через VK пока недоступен. Можно войти по почте.'],
+  ['rate', 'Слишком много попыток входа через VK. Попробуйте через 15 минут или войдите по почте.'],
 ]);
 const loginPageUrl = new URL(window.location.href);
 let returnMessage = loginResults.get(loginPageUrl.searchParams.get('login'));

@@ -46,7 +46,7 @@ jobs:
       - name: Roll back
         run: bash deploy/ci-ssh.sh remote rollback
       - name: Smoke test
-        run: bash tests/smoke.sh "$SITE_URL"
+        run: bash tests/smoke.sh "$SITE_URL" --check-headers
       - name: Clean up
         if: always()
         run: bash deploy/ci-ssh.sh cleanup

@@ -32,6 +32,11 @@ export default [
     languageOptions: { globals: { returnMessage: 'readonly', closeGalleryModal: 'readonly' } },
   },
   {
+    // k6 scripts: ES modules with k6 globals.
+    files: ['loadtest/**/*.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { __ENV: 'readonly', __VU: 'readonly', __ITER: 'readonly' } },
+  },
+  {
     files: ['**/*.mjs', 'eslint.config.js'],
     languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.node } },
   },

@@ -33,18 +33,29 @@ final class RateLimitTest extends TestCase
         $this->assertSame([hash('sha256', 'email:client@example.ru')], $keys);
     }
 
-    public function testFullTableRefusesNewKeysButKeepsCountingKnownOnes(): void
+    public function testFullTableEvictsOldestInsteadOfLockingEveryoneOut(): void
     {
         $db = emailDb();
         $insert = $db->prepare('INSERT INTO email_rates(key, count, expires_at) VALUES (?, 1, ?)');
         $db->exec('BEGIN');
-        for ($i = 0; $i < 4095; $i++) {
-            $insert->execute(['filler-' . $i, time() + 900]);
+        for ($i = 0; $i < RATE_MAX_ROWS; $i++) {
+            // filler-0 expires first
+            $insert->execute(['filler-' . $i, time() + 100 + $i]);
         }
         $db->exec('COMMIT');
-        $this->assertTrue(emailTakeRate('known', 10), 'the 4096th key still fits');
-        $this->assertFalse(emailTakeRate('new', 10), 'table is full');
-        $this->assertTrue(emailTakeRate('known', 10), 'existing keys keep working');
+        $this->assertTrue(emailTakeRate('newcomer', 10), 'a new key is still accepted');
+        $this->assertSame(RATE_MAX_ROWS, (int)$db->query('SELECT COUNT(*) FROM email_rates')->fetchColumn());
+        $this->assertFalse(
+            (bool)$db->query("SELECT 1 FROM email_rates WHERE key = 'filler-0'")->fetchColumn(),
+            'the entry closest to expiry was evicted'
+        );
+    }
+
+    public function testCustomWindowSetsExpiry(): void
+    {
+        emailTakeRate('hourly', 5, 3600);
+        $expires = (int)emailDb()->query('SELECT expires_at FROM email_rates')->fetchColumn();
+        $this->assertEqualsWithDelta(time() + 3600, $expires, 2);
     }
 
     public function testExpiredEntriesArePruned(): void

@@ -7,8 +7,9 @@
 | `tests/unit/` | PHPUnit-тесты логики сайта |
 | `tests/smoke.sh` | Smoke-тесты: короткие для продакшена, `--full` для CI |
 | `deploy/` | Сборка архива и деплой на хостинг по SSH (+ бэкап базы для cron) |
-| `tools/` | `dev-router.php` для `php -S`, проверка версии PHP, уведомления в Telegram |
-| `.github/workflows/` | `pipeline` (lint, test, SCA, build, deploy), `deploy`, `rollback`, `monitor` |
+| `tools/` | `dev-router.php` для `php -S`, проверка версии PHP, замер скорости и SSL, уведомления в Telegram |
+| `loadtest/` | Сценарий нагрузочного теста k6 |
+| `.github/workflows/` | `pipeline` (lint, test, SCA, build, deploy), `deploy`, `rollback`, `monitor`, `loadtest` |
 | `phpcs.xml`, `phpunit.xml.dist`, `eslint.config.js`, `.stylelintrc.json`, `.htmlvalidate.json` | Конфиги линтеров и тестов |
 | `package.json` | Только инструменты разработки, у сайта нет npm-зависимостей |
 

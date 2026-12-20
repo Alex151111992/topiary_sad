@@ -151,6 +151,40 @@ function startVk(): never
     redirect(VK_ORIGIN . '/authorize?' . $query);
 }
 
+/** Expired attempts/sessions are removed on ~2% of VK starts; bin/cleanup.php does it from cron. */
+function storeGc(): void
+{
+    if (random_int(1, 50) === 1) {
+        privateFilesGc(storeDir(), '[as]_*.json', max(ATTEMPT_SECONDS, SESSION_SECONDS) + 60);
+    }
+}
+
+/** Liveness and dependency check for monitoring. Reveals no paths or versions. */
+function healthCheck(): never
+{
+    $started = hrtime(true);
+    $checks = [];
+    try {
+        emailDb()->query('SELECT 1')->fetchColumn();
+        $checks['database'] = 'ok';
+    } catch (Throwable $error) {
+        $checks['database'] = 'fail';
+    }
+    try {
+        $dir = storeDir();
+        $free = @disk_free_space($dir);
+        $checks['storage'] = is_writable($dir) && ($free === false || $free > 50 * 1024 * 1024) ? 'ok' : 'fail';
+    } catch (Throwable $error) {
+        $checks['storage'] = 'fail';
+    }
+    $healthy = !in_array('fail', $checks, true);
+    emailJson($healthy ? 200 : 503, [
+        'status' => $healthy ? 'ok' : 'fail',
+        'checks' => $checks,
+        'durationMs' => intdiv(hrtime(true) - $started, 1000000),
+    ]);
+}
+
 function finishVk(): never
 {
     $failed = '/?login=error#login';
@@ -253,7 +287,16 @@ try {
             emailJson(200, $result);
             // no break: emailJson() never returns
 
+        case '/api/health':
+            healthCheck();
+            // no break: healthCheck() never returns
+
         case '/api/auth/vk/start':
+            // Each start writes an attempt file: limit per address against disk filling.
+            if (!emailTakeRate('vk-start:' . clientIp(), 20)) {
+                redirect('/?login=rate#login');
+            }
+            storeGc();
             startVk();
             // no break: startVk() never returns
 
