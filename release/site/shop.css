@@ -4,7 +4,6 @@ dialog{margin:auto;border:0;border-radius:16px;background:var(--bg-light);color:
 dialog::backdrop{background:#041e18ac}
 body:has(dialog[open]){overflow:hidden}
 #account .login{margin:0;padding:0;background:transparent;transform:none;box-shadow:none}
-dialog .dismiss{position:absolute;top:3px;right:13px;font-size:28px;background:transparent;border:0;cursor:pointer;color:var(--bg-dark)}
 dialog h2, #account .section-title{color:var(--bg-dark);font-size:1.55rem;margin:0 0 16px}
 #shop label,#shop output{display:block;font-weight:600;margin:12px 0}
 #shop input{padding:10px;width:100%;border:1px solid #90ab9d;border-radius:8px;font:inherit}
@@ -55,13 +54,12 @@ main > #catalog,main > #contacts{width:min(1136px,92%);margin-inline:auto}
 .card-actions .open-product{background:transparent;border:1px solid #ffffff80;color:white}
 .card-actions .open-product:hover{background:#ffffff24}
 #product-view{width:min(900px,94vw);padding:42px 24px 24px;background:#fafbf6;color:#163b31}
-#product-view .dismiss{width:40px;height:40px;padding:0;line-height:1}
 .product-layout{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;overflow-wrap:anywhere}
 .product-layout>div{min-width:0}
 #product-photo{width:100%;height:min(49vh,420px);object-fit:contain;display:block;background:#e6eee7;border-radius:12px}
 #product-thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 #product-thumbs button{width:50px;height:50px;background:transparent;padding:2px;border:2px solid transparent;border-radius:9px;cursor:pointer}
-#product-thumbs img{width:100%;height:100%;object-fit:cover;border-radius:6px}
+#product-thumbs img{width:100%;height:100%;object-fit:contain;border-radius:6px}
 #product-thumbs button[aria-pressed=true]{border-color:#227257}
 .product-info small{color:#467662;font-weight:600}
 .product-info p{white-space:pre-line}
@@ -86,4 +84,57 @@ main > #catalog,main > #contacts{width:min(1136px,92%);margin-inline:auto}
 @media(max-width:680px){
  #catalog-filters:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
  #catalog-filters button{max-width:none;padding:9px 5px;font-size:14px;overflow-wrap:anywhere}
+}
+
+/* Мягкий переход от фона логотипа к шапке */
+header.site-header{padding-block:3px;gap:8px 16px}
+.site-header .logo img{
+  width:clamp(184px,17vw,224px);height:100px;object-fit:cover;object-position:50% 51%;
+  image-rendering:auto;filter:contrast(1.18) brightness(1.08);
+  mask-image:radial-gradient(ellipse 50% 50%,black 68%,transparent 100%);
+}
+@media(max-width:980px){
+  header.site-header{padding-inline:12px}
+  .site-header nav ul{gap:14px}
+}
+@media(max-width:768px){
+  header.site-header{padding-block:0 10px;gap:2px}
+  .site-header .logo img{height:94px}
+  .site-header .burger{top:26px;right:10px;width:44px;height:44px}
+}
+.gallery-item{border:none;padding:0}
+.gallery-item:focus-visible{outline:3px solid #ffdc99;outline-offset:4px}
+.gallery-item.mushroom{background:#a77f59;isolation:isolate}
+.mushroom::before{content:"";position:absolute;inset:-12%;background:url("thumbs/174.webp") center/cover;filter:blur(16px);z-index:-1}
+.mushroom .gallery-img{object-fit:contain;mask-image:radial-gradient(ellipse 28% 61%,black 66%,transparent 100%)}
+.product-card>img:is([alt*="гриб"],[alt*="Гриб"],[alt*="ГРИБ"]){object-fit:contain;background:#e6eee7}
+
+/* Кнопка остаётся на экране при прокрутке карточки или формы */
+:is(#account,#product-view,#shop){padding-top:8px;overscroll-behavior:contain}
+dialog .dismiss{
+  position:sticky;top:0;z-index:5;display:grid;place-items:center;
+  width:44px;height:44px;padding:0;margin:0 0 6px auto;
+  border-radius:50%;border:2px solid white;color:white;background:#103d30;
+  font:normal 32px/1 Arial,sans-serif;cursor:pointer;box-shadow:0 2px 9px #001c1855
+}
+dialog .dismiss:hover{background:#226347}
+dialog .dismiss:focus-visible{outline:3px solid #db903a;outline-offset:1px}
+#imageModal{
+  inset:0;margin:0;width:100%;max-width:none;height:100%;max-height:none;
+  padding:calc(64px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom));
+  border-radius:0;background:transparent;overflow:hidden;cursor:zoom-out
+}
+#imageModal[open]{display:grid;place-items:center;grid-template:100% / 100%}
+#imageModal::backdrop{background:#03110fee;backdrop-filter:blur(5px)}
+#imageModal .dismiss{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(14px + env(safe-area-inset-right))}
+#modalImage{display:block;width:auto;height:auto;max-width:100%;max-height:100%;border-radius:8px;cursor:default}
+
+@media(min-width:769px) and (max-width:880px){
+  header.site-header{gap:4px 8px}
+  .site-header nav ul{gap:10px}
+  .site-header .header-actions{gap:6px}
+}
+@media(max-height:500px){
+  header.site-header{position:relative}
+  #home,#contacts,#catalog,#about{scroll-margin-top:0}
 }
